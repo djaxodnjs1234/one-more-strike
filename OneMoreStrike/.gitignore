@@ -1,0 +1,5 @@
+# Godot
+.godot/
+*.import.tmp
+# 빌드 결과
+/build/

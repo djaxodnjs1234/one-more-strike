@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="470" viewBox="0 0 960 470" font-family="Apple SD Gothic Neo, Noto Sans KR, Malgun Gothic, Helvetica, Arial, sans-serif">
+  <rect x="0" y="0" width="960" height="470" rx="18" fill="#1b1411"/>
+  <!-- 창 -->
+  <rect x="40" y="28" width="880" height="300" rx="14" fill="#f2f1ef" stroke="#c9c5bf"/>
+  <rect x="40" y="28" width="880" height="40" rx="14" fill="#e3e1dd"/>
+  <rect x="40" y="54" width="880" height="14" fill="#e3e1dd"/>
+  <circle cx="68" cy="48" r="7" fill="#f2655d"/><circle cx="92" cy="48" r="7" fill="#f6be4f"/><circle cx="116" cy="48" r="7" fill="#61c554"/>
+  <text x="480" y="54" text-anchor="middle" font-size="16" font-weight="600" fill="#4a4540">One More Strike</text>
+  <!-- 앱 아이콘 -->
+  <svg x="170" y="98" width="150" height="150" viewBox="0 0 1024 1024">
+  <defs>
+    <radialGradient id="glow" cx="50%" cy="38%" r="60%">
+      <stop offset="0%" stop-color="#ff9a3c" stop-opacity="0.95"/>
+      <stop offset="45%" stop-color="#b0421a" stop-opacity="0.55"/>
+      <stop offset="100%" stop-color="#1a0f0b" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#2a1a14"/>
+      <stop offset="100%" stop-color="#0d0807"/>
+    </linearGradient>
+    <linearGradient id="blade" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#f4f1ea"/>
+      <stop offset="55%" stop-color="#ffd58a"/>
+      <stop offset="100%" stop-color="#ff7a2a"/>
+    </linearGradient>
+    <linearGradient id="anvil" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#6b6b75"/>
+      <stop offset="100%" stop-color="#25252b"/>
+    </linearGradient>
+  </defs>
+  <rect width="1024" height="1024" rx="224" fill="url(#bg)"/>
+  <circle cx="512" cy="420" r="430" fill="url(#glow)"/>
+  <!-- 검 (대각선) -->
+  <g transform="translate(512 420) rotate(-45)">
+    <polygon points="-40,-34 330,-34 400,0 330,34 -40,34" fill="url(#blade)"/>
+    <polygon points="-40,-34 330,-34 400,0 -40,0" fill="#ffffff" fill-opacity="0.35"/>
+    <line x1="-20" y1="0" x2="300" y2="0" stroke="#b5672b" stroke-width="10" stroke-opacity="0.55"/>
+    <rect x="-70" y="-110" width="34" height="220" rx="14" fill="#c99a45"/>
+    <rect x="-250" y="-22" width="184" height="44" rx="10" fill="#5a3218"/>
+    <circle cx="-268" cy="0" r="36" fill="#c99a45"/>
+    <circle cx="-268" cy="0" r="14" fill="#ffd36e"/>
+  </g>
+  <!-- 모루 -->
+  <polygon points="190,700 320,672 820,672 846,700 820,728 320,728" fill="url(#anvil)"/>
+  <polygon points="410,728 650,728 620,810 440,810" fill="#2e2e35"/>
+  <polygon points="360,810 700,810 740,880 320,880" fill="#1d1d22"/>
+  <!-- 불꽃 -->
+  <g fill="#ffd27a">
+    <circle cx="640" cy="560" r="12"/><circle cx="720" cy="500" r="8"/><circle cx="590" cy="470" r="7"/>
+    <circle cx="760" cy="600" r="6"/><circle cx="680" cy="420" r="5"/>
+  </g>
+</svg>
+  <text x="245" y="282" text-anchor="middle" font-size="18" font-weight="600" fill="#2b2622">One More Strike</text>
+  <!-- 폴더 -->
+  <g transform="translate(640 112)">
+    <path d="M0 22 Q0 8 14 8 L52 8 Q60 8 66 16 L74 26 L136 26 Q150 26 150 40 L150 118 Q150 132 136 132 L14 132 Q0 132 0 118 Z" fill="#4fa3e8"/>
+    <path d="M0 44 Q0 34 12 34 L138 34 Q150 34 150 46 L150 118 Q150 132 136 132 L14 132 Q0 132 0 118 Z" fill="#6bb8f2"/>
+    <path d="M54 110 L75 54 L96 110" fill="none" stroke="#e9f4fd" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M44 92 L106 92" fill="none" stroke="#e9f4fd" stroke-width="8" stroke-linecap="round"/>
+  </g>
+  <text x="715" y="282" text-anchor="middle" font-size="18" font-weight="600" fill="#2b2622">Applications</text>
+  <!-- 화살표 -->
+  <path d="M350 176 C 450 130, 520 130, 610 170" fill="none" stroke="#e8902c" stroke-width="7" stroke-dasharray="16 10" stroke-linecap="round"/>
+  <polygon points="626,178 598,182 610,158" fill="#e8902c"/>
+  <text x="482" y="124" text-anchor="middle" font-size="20" font-weight="700" fill="#c4701b">Drag & drop</text>
+  <!-- 단계 -->
+  <text x="48" y="372" font-size="19" fill="#f3e9dd">① Double-click the downloaded DMG file to open it</text>
+  <text x="48" y="408" font-size="19" fill="#f3e9dd">② Drag the game icon on the left onto the Applications folder</text>
+  <text x="48" y="444" font-size="19" fill="#f3e9dd">③ Launch “One More Strike” from Launchpad or Finder ▸ Applications</text>
+</svg>

@@ -1,0 +1,9 @@
+# macOS
+.DS_Store
+
+# Godot
+.godot/
+*.import.tmp
+
+# 빌드 결과 (ZIP·DMG는 GitHub Releases에 올린다)
+/build/
