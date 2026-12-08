@@ -12,14 +12,22 @@ const IMPACT := Vector2(690, 350)
 const HAMMER_PIVOT := Vector2(930, 470)
 const HAMMER_LEN := 270.0
 const A_REST := deg_to_rad(-115.0)
-const A_WIND := deg_to_rad(-98.0)
+const A_TAP_UP := deg_to_rad(-122.0)     # 톡톡 두드릴 때 살짝 드는 높이
+const A_WIND := deg_to_rad(-92.0)        # 마지막 한 방: 크게 들어 올림
+const A_WIND_POWER := deg_to_rad(-74.0)  # 강타: 더 높이
 const A_HIT := deg_to_rad(-147.0)
 const FURNACE_C := Vector2(640, 236)
-const BUCKET := Vector2(372, 404)
 const TITLE_SWORD := Vector2(330, 372)
 const TITLE_ROT := -0.21
 const TITLE_SCALE := 1.22
-const DURATIONS := {"great": 1.15, "success": 0.62, "hold": 0.56, "break": 1.3, "guarded": 1.05}
+# 판정 전 연출 길이(초, 배속 1 기준): 톡톡 × n → 들어 올림 → 내려침
+const TAP := 0.24
+const WIND := 0.34
+const WIND_POWER := 0.56
+const SLAM := 0.08
+const REVEAL_GAP := 0.06
+# 결과를 보여 주는 시간
+const DURATIONS := {"great": 1.15, "success": 0.62, "hold": 0.56, "break": 1.3, "guarded": 1.05, "revive": 1.25, "jackpot": 1.7}
 
 var main: Node = null
 var title_mode := false
@@ -35,7 +43,6 @@ var _coals: Array = []
 
 var particles: Array = []
 var shards: Array = []
-var puffs: Array = []
 var popups: Array = []
 var rings: Array = []
 
@@ -56,8 +63,18 @@ var _anim_speed := 1.0
 var _anim_result: Dictionary = {}
 var _impact_done := false
 var _reveal_done := false
+var _taps := 2
+var _taps_done := 0
+var _power := false
+var _t_wind := 0.48
+var _t_impact := 0.9
+var _t_reveal := 0.96
+var _last_tap_t := -1.0
+var _needle_phase := 0.0
+var _relic_flash: Dictionary = {}     # 유물 id → 빛 세기(0~1)
 var _intro_t := -1.0
 var _deliver_t := -1.0
+var fever_k := 0.0                     # 피버 불꽃 색 (0 = 보통 주황, 1 = 피버 푸른 불)
 var _rng := RandomNumberGenerator.new()
 
 
@@ -119,8 +136,8 @@ func _build_backdrop() -> void:
 func reset() -> void:
 	particles.clear()
 	shards.clear()
-	puffs.clear()
 	popups.clear()
+	_relic_flash.clear()
 	rings.clear()
 	shake = 0.0
 	flash = 0.0
@@ -137,12 +154,22 @@ func is_animating() -> bool:
 
 
 # ─── 외부에서 호출하는 연출 ─────────────────────────────────────
+## 타격 연출: 톡톡 두드리기(위험할수록 많이) → 크게 들어 올림 → 내려치는 순간 판정 공개
 func play_strike(result: Dictionary, speed: float) -> void:
 	_anim_result = result
 	_anim_speed = maxf(speed, 0.1)
-	var key: String = "guarded" if result.get("guarded", false) else String(result["outcome"])
-	_anim_dur = DURATIONS.get(key, 0.6)
+	if result.get("fever", false):
+		_anim_speed *= 1.6          # 피버 중에는 망치질이 빠르다
+	_taps = maxi(1, int(result.get("taps", 2)))
+	_power = bool(result.get("power", false))
+	_t_wind = _taps * TAP
+	_t_impact = _t_wind + (WIND_POWER if _power else WIND) + SLAM
+	_t_reveal = _t_impact + REVEAL_GAP
+	_anim_dur = _t_reveal + float(DURATIONS.get(_result_key(result), 0.6))
 	_anim_t = 0.0
+	_taps_done = 0
+	_last_tap_t = -1.0
+	_needle_phase = _rng.randf_range(0.0, TAU)
 	_anim_active = true
 	_impact_done = false
 	_reveal_done = false
@@ -150,20 +177,59 @@ func play_strike(result: Dictionary, speed: float) -> void:
 	_drawn_level = int(result.get("from", 0))
 
 
-func play_quench(from_heat: int, to_heat: int) -> void:
-	for i in range(16):
-		puffs.append({
-			"p": SWORD_POS + Vector2(_rng.randf_range(0, 280), _rng.randf_range(-12, 6)),
-			"v": Vector2(_rng.randf_range(-12, 12), _rng.randf_range(-70, -38)),
-			"life": 0.0, "max": _rng.randf_range(0.9, 1.6), "r": _rng.randf_range(10, 22),
-		})
-	for i in range(8):
-		puffs.append({
-			"p": BUCKET + Vector2(_rng.randf_range(-30, 30), -18),
-			"v": Vector2(_rng.randf_range(-8, 8), _rng.randf_range(-50, -30)),
-			"life": 0.0, "max": _rng.randf_range(0.8, 1.3), "r": _rng.randf_range(8, 16),
-		})
-	_popup(Loc.t("pop.quench", {"from": from_heat, "to": to_heat}), "", "quench", 1.0)
+func _result_key(r: Dictionary) -> String:
+	var eff := String(r.get("effective", r.get("outcome", "hold")))
+	if r.get("guarded", false) or ("war_drum" in r.get("procs", [])):
+		return "guarded"
+	if eff == "great" and r.get("power", false):
+		return "jackpot"
+	return eff
+
+
+## 버튼을 누르면 연출을 빨리 넘긴다: 판정 전이면 내려치는 순간으로, 판정 뒤면 끝으로
+func skip_strike() -> void:
+	if not _anim_active:
+		return
+	if _anim_t < _t_impact - 0.02:
+		_taps_done = _taps
+		_anim_t = _t_impact - 0.02
+	elif _reveal_done and _anim_t < _anim_dur - 0.05:
+		_anim_t = maxf(_anim_t, _anim_dur - 0.05)
+
+
+## 판정 바늘 위치(0~1000). 망치질마다 흔들리다 마지막 한 방에 난수 위치에 멈춘다. 연출 중이 아니면 -1
+func needle() -> float:
+	if not _anim_active:
+		return -1.0
+	var roll := float(_anim_result.get("roll", 0)) + 0.5
+	if _anim_t >= _t_impact:
+		return roll
+	var osc := _needle_osc(_anim_t)
+	if _anim_t < _t_wind:
+		return osc
+	var k := clampf((_anim_t - _t_wind) / maxf(0.01, _t_impact - _t_wind), 0.0, 1.0)
+	return lerpf(osc, roll, k * k * (3.0 - 2.0 * k))
+
+
+func _needle_osc(t: float) -> float:
+	# 점점 느려지며 막대 전체를 오간다
+	var ph := _needle_phase + t * 8.5 - t * t * 1.4
+	return 500.0 + 470.0 * sin(ph)
+
+
+func revealed() -> bool:
+	return _anim_active and _reveal_done
+
+
+## 톡 두드릴 때마다 1 → 0으로 줄어드는 값 (확률 막대 흔들기용)
+func tap_pulse() -> float:
+	if not _anim_active or _last_tap_t < 0.0:
+		return 0.0
+	return exp(-(_anim_t - _last_tap_t) * 14.0)
+
+
+func relic_flash(id: String) -> float:
+	return float(_relic_flash.get(id, 0.0))
 
 
 func play_new_sword() -> void:
@@ -188,9 +254,8 @@ func popup_text(text: String, sub: String, kind: String, dur: float = 1.2) -> vo
 func _process(delta: float) -> void:
 	time += delta
 	var gs: GameState = main.state if main else null
-	var target_heat := 40.0
+	var target_heat := 38.0     # 검 색은 꾸밈용: 두드릴수록 달아오르고 가만히 두면 식는다
 	if gs and gs.has_sword():
-		target_heat = gs.heat
 		if not _anim_active:
 			_drawn_type = gs.sword_id
 			_drawn_level = gs.level
@@ -198,7 +263,11 @@ func _process(delta: float) -> void:
 		sword_hidden = true
 	if gs and gs.has_sword() and not _anim_active:
 		sword_hidden = false
-	vis_heat = lerpf(vis_heat, target_heat, clampf(delta * 3.0, 0.0, 1.0))
+	vis_heat = lerpf(vis_heat, target_heat, clampf(delta * 0.8, 0.0, 1.0))
+	var fever_on: bool = main != null and not title_mode and main.view_state().in_fever()
+	fever_k = move_toward(fever_k, 1.0 if fever_on else 0.0, delta * 2.5)
+	for id in _relic_flash.keys():
+		_relic_flash[id] = maxf(0.0, float(_relic_flash[id]) - delta * 0.6)
 
 	if _anim_active:
 		_step_anim(delta * _anim_speed)
@@ -212,10 +281,10 @@ func _process(delta: float) -> void:
 			_deliver_t = -1.0
 
 	# 화로에서 피어오르는 불티
-	if _rng.randf() < delta * (9.0 if title_mode else 5.0):
+	if _rng.randf() < delta * (9.0 if title_mode else 5.0 + 14.0 * fever_k):
 		var p := FURNACE_C + Vector2(_rng.randf_range(-70, 70), 70)
-		particles.append(_spark(p, Vector2(_rng.randf_range(-18, 18), _rng.randf_range(-90, -40)),
-			Color(1.0, 0.55, 0.2), _rng.randf_range(1.2, 2.6), _rng.randf_range(1.2, 2.4), "ember"))
+		particles.append(_spark(p, Vector2(_rng.randf_range(-18, 18), _rng.randf_range(-90, -40) * (1.0 + fever_k)),
+			Color(1.0, 0.55, 0.2).lerp(Color(0.5, 0.85, 1.0), fever_k), _rng.randf_range(1.2, 2.6), _rng.randf_range(1.2, 2.4), "ember"))
 	_step_particles(delta)
 
 	shake = maxf(0.0, shake - delta * 28.0)
@@ -234,10 +303,16 @@ func _process(delta: float) -> void:
 func _step_anim(dt: float) -> void:
 	_anim_t += dt
 	var r := _anim_result
-	if not _impact_done and _anim_t >= 0.2:
+	# 톡톡: 각 두드림은 TAP의 80% 지점에서 모루에 닿는다
+	while _taps_done < _taps and _anim_t >= (_taps_done + 0.8) * TAP:
+		_on_tap(_taps_done)
+		_taps_done += 1
+	if _power and _taps_done >= _taps and _anim_t >= _t_wind and _anim_t - dt < _t_wind:
+		Sfx.play("power_windup", 0.0, -2.0)
+	if not _impact_done and _anim_t >= _t_impact:
 		_impact_done = true
 		_on_impact()
-	if not _reveal_done and _anim_t >= 0.27:
+	if not _reveal_done and _anim_t >= _t_reveal:
 		_reveal_done = true
 		_on_reveal(r)
 	if _anim_t >= _anim_dur:
@@ -245,26 +320,52 @@ func _step_anim(dt: float) -> void:
 		strike_finished.emit()
 
 
-func _on_impact() -> void:
-	Sfx.play("strike", 0.0, -3.0)
+func _on_tap(i: int) -> void:
+	# 도-미-솔-도 순으로 올라가는 작은 망치 소리
+	Sfx.play("tap_%d" % clampi(i + 1, 1, 4), 0.0, -4.0)
 	if main:
-		main.rumble("strike")
-	shake = 7.0
-	flash = 0.25
-	flash_color = Color(1.0, 0.8, 0.5)
-	for i in range(18):
+		main.rumble("tap")
+	_last_tap_t = _anim_t
+	shake = maxf(shake, 2.5)
+	vis_heat = minf(vis_heat + 7.0, 85.0)
+	for k in range(6 + i * 2):
+		var ang := _rng.randf_range(-PI * 0.9, -PI * 0.1)
+		particles.append(_spark(IMPACT, Vector2.from_angle(ang) * _rng.randf_range(90, 240),
+			Color(1.0, 0.7, 0.3), _rng.randf_range(0.18, 0.4), _rng.randf_range(1.2, 2.2), "spark"))
+
+
+func _on_impact() -> void:
+	if _power:
+		Sfx.play("power_slam", 0.0, -1.0)
+	else:
+		Sfx.play("strike", 0.0, -3.0)
+	if main:
+		main.rumble("slam" if _power else "strike")
+	shake = 11.0 if _power else 7.0
+	flash = 0.45 if _power else 0.25
+	flash_color = Color(1.0, 0.6, 0.35) if _power else Color(1.0, 0.8, 0.5)
+	vis_heat = minf(vis_heat + 18.0, 95.0)
+	for i in range(30 if _power else 18):
 		var ang := _rng.randf_range(-PI * 0.95, -PI * 0.05)
-		particles.append(_spark(IMPACT, Vector2.from_angle(ang) * _rng.randf_range(150, 430),
+		particles.append(_spark(IMPACT, Vector2.from_angle(ang) * _rng.randf_range(150, 480 if _power else 430),
 			Color(1.0, 0.7, 0.3), _rng.randf_range(0.25, 0.6), _rng.randf_range(1.5, 3.0), "spark"))
+	if _power:
+		rings.append({"p": IMPACT, "t": 0.0, "max": 0.45, "c": Color(1.0, 0.55, 0.3), "r": 150.0})
 	impact.emit()
 
 
 func _on_reveal(r: Dictionary) -> void:
-	var outcome: String = r["outcome"]
-	var guarded: bool = r.get("guarded", false)
-	_drawn_level = int(r["to"]) if outcome != "break" or guarded else int(r["from"])
+	var eff := String(r.get("effective", r["outcome"]))
+	var key := _result_key(r)
+	var guarded := key == "guarded"
+	_drawn_level = int(r["to"]) if eff != "break" else int(r["from"])
 	if main:
-		main.rumble("guard" if guarded else outcome)
+		main.rumble("guard" if guarded or eff == "revive" else ("great" if eff == "great" else eff))
+	_show_procs(r)
+	var lv_line := "+%d → +%d" % [r["from"], r["to"]]
+	var streak := int(r.get("streak", 0))
+	if streak >= 2 and eff in ["great", "success"]:
+		lv_line += "   " + Loc.t("pop.combo", {"n": mini(streak, Balance.COMBO_MAX)})
 	if guarded:
 		Sfx.play("guard")
 		shake = 10.0
@@ -277,27 +378,34 @@ func _on_reveal(r: Dictionary) -> void:
 				Color(0.6, 0.85, 1.0), _rng.randf_range(0.4, 0.9), _rng.randf_range(2, 4), "spark"))
 		_popup(Loc.t("pop.guarded"), Loc.t("pop.guarded_sub", {"lv": r["to"]}), "guarded", 1.0)
 		return
-	match outcome:
+	match eff:
 		"great":
+			if key == "jackpot":
+				Sfx.play("jackpot")
 			Sfx.play_great(int(r["to"]))
-			shake = 9.0
+			shake = 14.0 if key == "jackpot" else 9.0
 			flash = 1.0
 			flash_color = Color(1.0, 0.9, 0.55)
 			rings.append({"p": IMPACT, "t": 0.0, "max": 0.9, "c": Color(1.0, 0.85, 0.4), "r": 260.0})
 			rings.append({"p": IMPACT, "t": -0.12, "max": 0.9, "c": Color(1.0, 1.0, 0.85), "r": 180.0})
-			for i in range(70):
+			if key == "jackpot":
+				rings.append({"p": IMPACT, "t": -0.25, "max": 1.1, "c": Color(1.0, 0.5, 0.3), "r": 360.0})
+			for i in range(120 if key == "jackpot" else 70):
 				var ang := _rng.randf_range(-PI, 0.1)
 				var col := Color(1.0, 0.9, 0.45) if i % 3 else Color(1, 1, 0.92)
-				particles.append(_spark(IMPACT, Vector2.from_angle(ang) * _rng.randf_range(200, 620),
-					col, _rng.randf_range(0.5, 1.3), _rng.randf_range(2.0, 4.5), "star" if i % 5 == 0 else "spark"))
-			_popup(Loc.t("pop.great"), "+%d → +%d" % [r["from"], r["to"]], "great", 1.1)
+				particles.append(_spark(IMPACT, Vector2.from_angle(ang) * _rng.randf_range(200, 680),
+					col, _rng.randf_range(0.5, 1.4), _rng.randf_range(2.0, 4.5), "star" if i % 5 == 0 else "spark"))
+			if key == "jackpot":
+				_popup(Loc.t("pop.jackpot"), lv_line, "jackpot", 1.5)
+			else:
+				_popup(Loc.t("pop.great"), lv_line, "great", 1.1)
 		"success":
 			Sfx.play_success(int(r["to"]))
-			for i in range(14):
+			for i in range(14 + 6 * mini(streak, 5)):
 				var ang := _rng.randf_range(-PI * 0.9, -PI * 0.1)
 				particles.append(_spark(IMPACT, Vector2.from_angle(ang) * _rng.randf_range(120, 330),
 					Color(1.0, 0.8, 0.45), _rng.randf_range(0.3, 0.7), _rng.randf_range(1.5, 3.0), "spark"))
-			_popup(Loc.t("pop.success"), "+%d → +%d" % [r["from"], r["to"]], "success", 0.62)
+			_popup(Loc.t("pop.success"), lv_line, "success", 0.62)
 		"hold":
 			Sfx.play("hold", 0.05)
 			shake = 3.0
@@ -306,6 +414,18 @@ func _on_reveal(r: Dictionary) -> void:
 				particles.append(_spark(IMPACT + Vector2(0, 6), Vector2.from_angle(ang) * _rng.randf_range(40, 120),
 					Color(0.55, 0.52, 0.5), _rng.randf_range(0.4, 0.8), _rng.randf_range(2.0, 3.5), "dust"))
 			_popup(Loc.t("pop.hold"), Loc.t("pop.hold_sub", {"lv": r["to"]}), "hold", 0.56)
+		"revive":
+			Sfx.play("break")
+			Sfx.play("revive")
+			shake = 12.0
+			flash = 0.9
+			flash_color = Color(1.0, 0.55, 0.2)
+			rings.append({"p": IMPACT, "t": 0.0, "max": 0.8, "c": Color(1.0, 0.5, 0.2), "r": 220.0})
+			for i in range(50):
+				var ang := _rng.randf_range(-PI, 0.0)
+				particles.append(_spark(SWORD_POS + Vector2(_rng.randf_range(0, 280), 0), Vector2.from_angle(ang) * _rng.randf_range(60, 260),
+					Color(1.0, 0.55 + _rng.randf() * 0.3, 0.2), _rng.randf_range(0.6, 1.2), _rng.randf_range(2.0, 3.5), "ember"))
+			_popup(Loc.t("pop.revive"), lv_line, "revive", 1.2)
 		"break":
 			Sfx.play("break")
 			shake = 16.0
@@ -331,7 +451,42 @@ func _on_reveal(r: Dictionary) -> void:
 				particles.append(_spark(IMPACT, Vector2.from_angle(ang) * _rng.randf_range(160, 520),
 					Color(1.0, 0.35, 0.2) if i % 2 else Color(0.85, 0.85, 0.9), _rng.randf_range(0.4, 1.0),
 					_rng.randf_range(1.5, 3.5), "spark"))
-			_popup(Loc.t("pop.break"), Loc.t("pop.break_sub", {"n": r.get("scrap_gain", 0)}), "break", 1.3)
+			_popup(Loc.t("pop.break"), Loc.t("pop.break_sub", {"lv": r["from"]}), "break", 1.3)
+	if r.get("fever_start", false):
+		_fever_burst()
+
+
+## 피버 시작: 푸른 불길이 솟고 FEVER! 문구가 결과 문구 위에 뜬다
+func _fever_burst() -> void:
+	Sfx.play("fever")
+	if main:
+		main.rumble("fever")
+	flash = maxf(flash, 0.8)
+	flash_color = Color(0.55, 0.85, 1.0)
+	rings.append({"p": FURNACE_C, "t": -0.1, "max": 0.9, "c": Color(0.5, 0.85, 1.0), "r": 320.0})
+	rings.append({"p": FURNACE_C, "t": -0.25, "max": 1.0, "c": Color(0.9, 0.97, 1.0), "r": 220.0})
+	for i in range(60):
+		var ang := _rng.randf_range(-PI, 0.0)
+		particles.append(_spark(FURNACE_C + Vector2(_rng.randf_range(-60, 60), 60), Vector2.from_angle(ang) * _rng.randf_range(120, 520),
+			Color(0.5, 0.85, 1.0) if i % 2 else Color(0.95, 0.98, 1.0), _rng.randf_range(0.5, 1.2), _rng.randf_range(2.0, 4.0), "spark"))
+	popups.append({"text": Loc.t("pop.fever"), "sub": Loc.t("pop.fever_sub", {"n": main.state.fever_length() if main else Balance.FEVER_STRIKES}), "kind": "fever", "t": -0.6, "dur": 1.2})
+
+
+## 유물이 발동했으면 이름을 띄우고 유물 목록의 아이콘을 빛나게 한다
+func _show_procs(r: Dictionary) -> void:
+	var procs: Array = r.get("procs", [])
+	for i in range(procs.size()):
+		var id: String = procs[i]
+		_relic_flash[id] = 1.0
+		var sub := ""
+		if id == "midas_touch" and int(r.get("gold_gain", 0)) > 0:
+			sub = "+" + Loc.gold(int(r["gold_gain"]))
+		elif id == "insurance" and int(r.get("refund", 0)) > 0:
+			sub = "+" + Loc.gold(int(r["refund"]))
+		popups.append({"text": Loc.t("tool." + id) + "!", "sub": sub, "kind": "relic", "t": -0.12 * i, "dur": 1.3,
+			"col": Icons.tool_color(id), "slot": i, "id": id})
+	if not procs.is_empty():
+		Sfx.play("relic", 0.0, -3.0)
 
 
 func _spark(p: Vector2, v: Vector2, c: Color, life: float, size: float, kind: String) -> Dictionary:
@@ -366,18 +521,15 @@ func _step_particles(delta: float) -> void:
 			s["rot"] += s["spin"] * delta
 			ks.append(s)
 	shards = ks
-	var kp: Array = []
-	for f in puffs:
-		f["life"] += delta
-		if f["life"] < f["max"]:
-			f["p"] += f["v"] * delta
-			kp.append(f)
-	puffs = kp
 	var kpop: Array = []
+	var fever_shown := false
 	for pp in popups:
 		pp["t"] += delta * (_anim_speed if _anim_active else 1.0)
 		if pp["t"] < pp["dur"] + 0.5:
 			kpop.append(pp)
+			fever_shown = fever_shown or (pp["kind"] == "fever" and pp["t"] >= 0.0)
+	if fever_shown:      # 피버 문구가 뜨면 결과 문구는 비켜 준다
+		kpop = kpop.filter(func(p): return p["kind"] in ["fever", "relic"])
 	popups = kpop
 	var kr: Array = []
 	for r in rings:
@@ -388,7 +540,7 @@ func _step_particles(delta: float) -> void:
 
 
 func _popup(text: String, sub: String, kind: String, dur: float) -> void:
-	popups = popups.filter(func(p): return p["kind"] == "quench" and kind != "quench")
+	popups = popups.filter(func(p): return p["kind"] == "relic")
 	popups.append({"text": text, "sub": sub, "kind": kind, "t": 0.0, "dur": dur})
 
 
@@ -416,13 +568,14 @@ func _draw() -> void:
 	mouth.append(Vector2(724, 330))
 	draw_colored_polygon(mouth, Color(0.03, 0.018, 0.012))
 	if not title_mode and main and main.state:
-		_draw_decor(main.state.chapter_id())
-	# 불꽃 (안쪽)
+		_draw_decor(main.state.location_id())
+	# 불꽃 (안쪽): 피버면 푸르고 높게 타오른다
 	for layer in range(3):
 		var col: Color = [Color(0.75, 0.2, 0.05), Color(1.0, 0.5, 0.12), Color(1.0, 0.82, 0.4)][layer]
+		col = col.lerp([Color(0.15, 0.35, 0.85), Color(0.35, 0.7, 1.0), Color(0.88, 0.96, 1.0)][layer], fever_k)
 		var pts := PackedVector2Array()
 		var base_y := 320.0
-		var hgt: float = [100.0, 72.0, 44.0][layer] * flick
+		var hgt: float = [100.0, 72.0, 44.0][layer] * flick * (1.0 + 0.35 * fever_k)
 		var w: float = [76.0, 58.0, 36.0][layer]
 		pts.append(Vector2(640 - w, base_y))
 		for i in range(9):
@@ -449,9 +602,6 @@ func _draw() -> void:
 			var gx := gr.randf_range(-40, 1200)
 			draw_line(Vector2(gx, gy), Vector2(gx + gr.randf_range(80, 260), gy + gr.randf_range(-2, 2)), Color(0.11, 0.07, 0.045), 1.5)
 	draw_line(Vector2(-40, 428), Vector2(1320, 428), Color(0.3, 0.18, 0.1), 2.0)
-	# 담금질 물통 (타이틀에서는 큰 검이 그 자리를 차지한다)
-	if not title_mode:
-		_draw_bucket()
 
 
 ## 장(章)마다 벽 장식을 바꾼다: 마을(편자·공구걸이) / 항구(닻·둥근 창) / 왕도(왕실 깃발) / 무한(별 깃발)
@@ -497,23 +647,6 @@ func _draw_decor(chapter: String) -> void:
 				Icons.glyph(self, "crown" if chapter == "capital" else "star", Vector2(bx, 150), 22, Color(0.85, 0.66, 0.28))
 
 
-func _draw_bucket() -> void:
-	var b := BUCKET
-	var body := PackedVector2Array([b + Vector2(-42, -20), b + Vector2(42, -20), b + Vector2(35, 38), b + Vector2(-35, 38)])
-	draw_colored_polygon(body, Color(0.24, 0.15, 0.09))
-	for i in range(4):
-		var x := -31 + i * 21
-		draw_line(b + Vector2(x, -18), b + Vector2(x * 0.85, 36), Color(0.17, 0.1, 0.06), 2.0)
-	draw_rect(Rect2(b + Vector2(-42, -6), Vector2(84, 5)), Color(0.32, 0.32, 0.34))
-	draw_rect(Rect2(b + Vector2(-38, 22), Vector2(76, 5)), Color(0.32, 0.32, 0.34))
-	var water := PackedVector2Array()
-	for i in range(20):
-		var a := i * TAU / 20.0
-		water.append(b + Vector2(0, -20) + Vector2(cos(a) * 40, sin(a) * 8))
-	draw_colored_polygon(water, Color(0.1, 0.2, 0.28))
-	draw_arc(b + Vector2(0, -20), 40, PI * 1.1, PI * 1.6, 8, Color(0.35, 0.55, 0.7, 0.6), 2.0)
-
-
 # ─── 그리기: 본체 ─────────────────────────────────────────────
 func _draw_fore() -> void:
 	var ci := _fore
@@ -546,10 +679,6 @@ func _draw_fore() -> void:
 	ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	# 망치
 	_draw_hammer(ci)
-	# 김
-	for f in puffs:
-		var k: float = f["life"] / f["max"]
-		ci.draw_circle(f["p"], f["r"] * (0.6 + k * 1.4), Color(0.85, 0.88, 0.92, 0.28 * (1.0 - k)))
 
 
 func _draw_anvil(ci: CanvasItem) -> void:
@@ -570,12 +699,34 @@ func _hammer_angle() -> float:
 	if not _anim_active:
 		return A_REST + sin(time * 1.6) * 0.015
 	var t := _anim_t
-	if t < 0.12:
-		return lerp_angle(A_REST, A_WIND, _ease_out(t / 0.12))
-	if t < 0.2:
-		return lerp_angle(A_WIND, A_HIT, pow((t - 0.12) / 0.08, 2.0))
-	if t < 0.5:
-		return lerp_angle(A_HIT, A_REST, _ease_out((t - 0.2) / 0.3))
+	# 1) 톡톡 두드리기
+	if t < _t_wind:
+		var i := int(t / TAP)
+		var lt := t - i * TAP
+		var from := A_REST if i == 0 else A_HIT
+		if lt < TAP * 0.55:
+			return lerp_angle(from, A_TAP_UP, _ease_out(lt / (TAP * 0.55)))
+		if lt < TAP * 0.8:
+			return lerp_angle(A_TAP_UP, A_HIT, pow((lt - TAP * 0.55) / (TAP * 0.25), 2.0))
+		return A_HIT
+	# 2) 크게 들어 올렸다가 잠깐 멈춤 (강타는 더 높이, 부들부들)
+	var top := A_WIND_POWER if _power else A_WIND
+	var wind_end := _t_impact - SLAM
+	if t < wind_end:
+		var wd := wind_end - _t_wind
+		var k := (t - _t_wind) / wd
+		if k < 0.7:
+			return lerp_angle(A_HIT, top, _ease_out(k / 0.7))
+		var tremble := sin(t * 70.0) * (0.02 if _power else 0.006)
+		return top + tremble
+	# 3) 내려치기
+	if t < _t_impact:
+		return lerp_angle(top, A_HIT, pow((t - wind_end) / SLAM, 2.0))
+	# 4) 제자리로
+	if t < _t_impact + 0.08:
+		return A_HIT
+	if t < _t_impact + 0.4:
+		return lerp_angle(A_HIT, A_REST, _ease_out((t - _t_impact - 0.08) / 0.32))
 	return A_REST
 
 
@@ -599,8 +750,10 @@ func _draw_hammer(ci: CanvasItem) -> void:
 func _draw_add() -> void:
 	var ci := _add
 	var flick := 0.85 + 0.1 * sin(time * 7.3) + 0.06 * sin(time * 13.1 + 1.0)
-	ci.draw_texture_rect(_glow_tex, Rect2(FURNACE_C - Vector2(430, 380), Vector2(860, 760)), false, Color(1.0, 0.45, 0.15, 0.30 * flick))
-	ci.draw_texture_rect(_glow_tex, Rect2(FURNACE_C + Vector2(-150, -60), Vector2(300, 260)), false, Color(1.0, 0.6, 0.25, 0.35 * flick))
+	var gc := Color(1.0, 0.45, 0.15).lerp(Color(0.3, 0.6, 1.0), fever_k)
+	ci.draw_texture_rect(_glow_tex, Rect2(FURNACE_C - Vector2(430, 380), Vector2(860, 760)), false, Color(gc.r, gc.g, gc.b, (0.30 + 0.12 * fever_k) * flick))
+	var gc2 := Color(1.0, 0.6, 0.25).lerp(Color(0.6, 0.85, 1.0), fever_k)
+	ci.draw_texture_rect(_glow_tex, Rect2(FURNACE_C + Vector2(-150, -60), Vector2(300, 260)), false, Color(gc2.r, gc2.g, gc2.b, 0.35 * flick))
 	if title_mode:
 		var bob := sin(time * 1.4) * 6.0
 		SwordArt.draw_glow(ci, TITLE_SWORD + Vector2(0, bob), TITLE_ROT, TITLE_SCALE, "obsidian", 13, 30.0, 1.0, time)
@@ -675,12 +828,39 @@ func _draw_top() -> void:
 				size = 56
 				col = Color(0.6, 0.9, 1.0)
 				scl = 1.0 + 0.25 * exp(-t * 8.0)
-			"quench":
-				size = 28
-				col = Color(0.65, 0.85, 1.0)
-				center = SWORD_POS + Vector2(150, -70 - 30.0 * t)
+			"jackpot":
+				size = 92
+				col = Color(1.0, 0.62, 0.25)
+				scl = 1.0 + 0.8 * exp(-t * 7.0) * cos(t * 30.0)
+				center += Vector2(randf_range(-1, 1), randf_range(-1, 1)) * 5.0 * exp(-t * 4.0)
+				_draw_star_burst(ci, center + Vector2(0, -26), t, fade)
+			"revive":
+				size = 64
+				col = Color(1.0, 0.62, 0.3)
+				scl = 1.0 + 0.3 * exp(-t * 8.0)
+			"fever":
+				if t < 0.0:
+					continue
+				size = 76
+				col = Color(0.6, 0.9, 1.0)
+				scl = 1.0 + 0.7 * exp(-t * 8.0) * cos(t * 24.0)
+			"relic":
+				if t < 0.0:
+					continue
+				size = 26
+				col = pp["col"]
+				center = SWORD_POS + Vector2(150, 70 + int(pp["slot"]) * 34 - 18.0 * _ease_out(t / 0.4))
 		var fs := int(size * scl)
-		_draw_outcome_icon(ci, kind, center + Vector2(-Fonts.width(Fonts.title(), pp["text"], fs) * 0.5 - 40, -fs * 0.34), fs * 0.42, col, fade, t)
+		if kind == "relic":
+			Icons.tool(ci, String(pp["id"]), center + Vector2(-Fonts.width(Fonts.bold(), pp["text"], fs) * 0.5 - 22, -fs * 0.34), 13, fade)
+			Fonts.text(ci, Fonts.bold(), center, pp["text"], fs, Color(col.r, col.g, col.b, fade),
+				HORIZONTAL_ALIGNMENT_CENTER, 6, Color(0.05, 0.03, 0.02, 0.9 * fade))
+			if pp["sub"] != "":
+				Fonts.text(ci, Fonts.bold(), center + Vector2(Fonts.width(Fonts.bold(), pp["text"], fs) * 0.5 + 12, 0), pp["sub"], 22,
+					Color(1.0, 0.88, 0.45, fade), HORIZONTAL_ALIGNMENT_LEFT, 6, Color(0.05, 0.03, 0.02, 0.85 * fade))
+			continue
+		if kind != "fever":
+			_draw_outcome_icon(ci, kind, center + Vector2(-Fonts.width(Fonts.title(), pp["text"], fs) * 0.5 - 40, -fs * 0.34), fs * 0.42, col, fade, t)
 		Fonts.text(ci, Fonts.title(), center, pp["text"], fs, Color(col.r, col.g, col.b, fade),
 			HORIZONTAL_ALIGNMENT_CENTER, 10, Color(0.05, 0.03, 0.02, 0.9 * fade))
 		if pp["sub"] != "":
@@ -696,7 +876,7 @@ func _draw_star_burst(ci: CanvasItem, c: Vector2, t: float, fade: float) -> void
 		ci.draw_line(c + Vector2.from_angle(a) * r0, c + Vector2.from_angle(a) * r1, Color(1.0, 0.9, 0.5, 0.55 * fade), 4.0, true)
 
 
-## 결과마다 다른 모양: 대성공=별, 성공=위 화살표, 유지=가로줄, 파괴=금 간 X, 받침쇠=방패, 담금질=물방울
+## 결과마다 다른 모양: 대성공=별, 성공=위 화살표, 유지=가로줄, 파괴=금 간 X, 수호=방패, 부활=불사조
 static func outcome_icon(ci: CanvasItem, kind: String, c: Vector2, r: float, col: Color, alpha: float = 1.0) -> void:
 	var cc := Color(col.r, col.g, col.b, alpha)
 	var dark := Color(0.05, 0.03, 0.02, 0.9 * alpha)
@@ -730,12 +910,11 @@ static func outcome_icon(ci: CanvasItem, kind: String, c: Vector2, r: float, col
 			var o3 := sh.duplicate()
 			o3.append(sh[0])
 			ci.draw_polyline(o3, dark, 3.0, true)
-		"quench":
-			ci.draw_circle(c + Vector2(0, r * 0.25), r * 0.6, cc)
-			ci.draw_colored_polygon(PackedVector2Array([c + Vector2(0, -r * 0.9), c + Vector2(r * 0.55, r * 0.1), c + Vector2(-r * 0.55, r * 0.1)]), cc)
+		"revive":
+			Icons.glyph(ci, "phoenix", c, r, cc)
+		"jackpot":
+			outcome_icon(ci, "great", c, r, col, alpha)
 
 
 func _draw_outcome_icon(ci: CanvasItem, kind: String, c: Vector2, r: float, col: Color, alpha: float, _t: float) -> void:
-	if kind == "quench":
-		return
 	outcome_icon(ci, kind, c, r, col, alpha)

@@ -237,7 +237,7 @@ func _glyph_width(action: String) -> float:
 
 
 func _key_label(action: String) -> String:
-	return {"confirm": "Space", "back": "Esc", "quench": "Q", "deliver": "E", "pause": "P", "nav_h": "← →", "nav_v": "↑ ↓"}.get(action, action)
+	return {"confirm": "Space", "back": "Esc", "power": "Q", "deliver": "E", "pause": "P", "nav_h": "← →", "nav_v": "↑ ↓"}.get(action, action)
 
 
 ## 버튼 그림: 마지막 입력 장치에 맞춘다. (Xbox 글자·색 / PS 도형 / Nintendo 글자 / 일반 패드 위치 / 키캡 / 마우스)
@@ -258,7 +258,7 @@ func _glyph(c: Vector2, action: String, small: bool) -> void:
 		draw_circle(c, r, Color(0.16, 0.16, 0.18))
 		match style:
 			"xbox":
-				var xl := {"confirm": ["A", Color(0.45, 0.85, 0.35)], "back": ["B", Color(0.95, 0.35, 0.3)], "quench": ["X", Color(0.35, 0.6, 1.0)], "deliver": ["Y", Color(1.0, 0.85, 0.25)]}
+				var xl := {"confirm": ["A", Color(0.45, 0.85, 0.35)], "back": ["B", Color(0.95, 0.35, 0.3)], "power": ["X", Color(0.35, 0.6, 1.0)], "deliver": ["Y", Color(1.0, 0.85, 0.25)]}
 				if xl.has(action):
 					_bold(c + Vector2(0, 6), xl[action][0], 16, xl[action][1], HORIZONTAL_ALIGNMENT_CENTER)
 			"ps":
@@ -270,17 +270,17 @@ func _glyph(c: Vector2, action: String, small: bool) -> void:
 						draw_line(c + Vector2(s, -s), c + Vector2(-s, s), bc, 2.5, true)
 					"back":
 						draw_arc(c, s * 1.1, 0, TAU, 20, Color(1.0, 0.4, 0.4), 2.5, true)
-					"quench":
+					"power":
 						draw_rect(Rect2(c - Vector2(s, s), Vector2(s * 2, s * 2)), Color(1.0, 0.5, 0.85), false, 2.5)
 					"deliver":
 						draw_polyline(PackedVector2Array([c + Vector2(0, -s * 1.2), c + Vector2(s * 1.1, s * 0.8), c + Vector2(-s * 1.1, s * 0.8), c + Vector2(0, -s * 1.2)]), Color(0.4, 0.9, 0.7), 2.5, true)
 			"nintendo":
-				var nl := {"confirm": "B", "back": "A", "quench": "Y", "deliver": "X"}
+				var nl := {"confirm": "B", "back": "A", "power": "Y", "deliver": "X"}
 				if nl.has(action):
 					_bold(c + Vector2(0, 6), nl[action], 16, C_TEXT, HORIZONTAL_ALIGNMENT_CENTER)
 			_:
 				# 일반 패드: 네 버튼 중 위치를 표시 (아래=선택, 오른쪽=뒤로, 왼쪽, 위)
-				var pos := {"confirm": Vector2(0, 1), "back": Vector2(1, 0), "quench": Vector2(-1, 0), "deliver": Vector2(0, -1)}
+				var pos := {"confirm": Vector2(0, 1), "back": Vector2(1, 0), "power": Vector2(-1, 0), "deliver": Vector2(0, -1)}
 				for k in pos:
 					var p: Vector2 = c + pos[k] * r * 0.52
 					draw_circle(p, r * 0.26, C_TEXT if k == action else Color(0.4, 0.4, 0.45))

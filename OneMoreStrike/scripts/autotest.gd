@@ -48,6 +48,7 @@ func frames(n: int) -> void:
 
 
 func wait_idle(limit: int = 2000) -> void:
+	await frames(2)                                  # 방금 넣은 입력이 처리될 틈을 준다
 	var n := 0
 	while (main.busy or main.forge_view.is_animating()) and n < limit:
 		await get_tree().process_frame
@@ -182,35 +183,47 @@ func strike_pad(roll: int = -1) -> void:
 	await wait_idle()
 
 
+## 판정이 드러날 때까지 기다린 뒤 extra초 더 (캡처용)
+func wait_reveal(extra: float = 0.0) -> void:
+	var n := 0
+	while main.busy and not main.forge_view._reveal_done and n < 2000:
+		await get_tree().process_frame
+		n += 1
+	if extra > 0.0:
+		await get_tree().create_timer(extra).timeout
+
+
 ## 현재 주문을 납품 가능할 때까지 강화한다. sure=true면 판정값을 성공 구간(100)으로 지정해 빨리 진행한다.
 func forge_until_deliverable(extra: int = 0, sure: bool = false, limit: int = 4000) -> void:
 	var n := 0
 	while n < limit:
 		n += 1
-		if main.screen == Main.Screen.BLANK:
-			await tap(JOY_BUTTON_A)
-			await frames(3)
-			continue
+		await wait_idle()
 		if main.screen != Main.Screen.FORGE:
 			return
 		var gs := main.state
 		var need: int = int(gs.order["min_level"]) + extra
 		if gs.can_deliver() and (gs.level >= need or not gs.can_strike()):
 			return
-		if ForgeRules.heat_zone(gs.heat) == "hot" and gs.next_odds()["break"] > 0 and not sure:
-			await tap(JOY_BUTTON_X)
-			continue
 		await strike_pad(100 if sure else -1)
 
 
-## 납품 완료 → (장 완료) → (이벤트) → 장터 → 의뢰 선택까지 패드로 넘어간다
+## 강타 (패드 X)
+func strike_pad_power(roll: int = -1) -> void:
+	await wait_grace()
+	main.debug_next_roll = roll
+	await tap(JOY_BUTTON_X)
+	await wait_idle()
+
+
+## 납품 완료 → (이벤트) → 장터 → 의뢰 선택까지 패드로 넘어간다
 func advance_to_select() -> void:
 	var S := Main.Screen
 	var guard := 0
 	while main.screen != S.ORDER_SELECT and guard < 30:
 		guard += 1
 		match main.screen:
-			S.ORDER_DONE, S.CHAPTER_CLEAR:
+			S.ORDER_DONE:
 				await tap(JOY_BUTTON_A)
 			S.EVENT:
 				if main.state.event_option_block(0) != "":
@@ -228,13 +241,16 @@ func advance_to_select() -> void:
 
 ## 의뢰 하나를 받아서 납품까지 (패드)
 func play_order(sure: bool = true) -> void:
-	await tap(JOY_BUTTON_A)                          # 의뢰 받기
-	await wait_screen(Main.Screen.BLANK)
-	await tap(JOY_BUTTON_A)                          # 단조 시작
+	await tap(JOY_BUTTON_A)                          # 의뢰 받기 → 새 검이 바로 모루에 올라간다
 	await wait_screen(Main.Screen.FORGE)
 	await forge_until_deliverable(0, sure)
 	await tap(JOY_BUTTON_Y)
 	await wait_screen(Main.Screen.ORDER_DONE)
+
+
+## 다음 타격이 '성공'이 되는 판정값
+func success_roll() -> int:
+	return ForgeRules.outcome_range(main.state.next_odds(), "success").x
 
 
 # ─── 전체 흐름 ───────────────────────────────────────────────
@@ -242,33 +258,36 @@ func _full_flow() -> void:
 	var S := Main.Screen
 	await frames(10)
 	check(main.screen == S.TITLE, "시작 화면은 타이틀")
-	check(main.menu_items()[0]["id"] == "campaign" and not main.has_save, "저장 없음 → 첫 항목은 새 캠페인")
-	var endless_item: Dictionary = main.menu_items()[item_index("endless")]
-	check(endless_item["locked"] and not endless_item["enabled"], "무한 단조는 처음엔 잠김")
-	await pad_to("endless")
-	await tap(JOY_BUTTON_A)
-	check(main.screen == S.TITLE and main.message_kind == "warn", "잠긴 무한 단조 선택 → 안내만")
-	await pad_to("campaign")
+	check(main.menu_items()[0]["id"] == "start" and not main.has_save, "저장 없음 → 첫 항목은 시작하기")
+	check(item_index("continue") == -1 and item_index("new_game") == -1, "저장이 없으면 이어하기·처음부터 없음")
 
-	# ── 타이틀 → 새 캠페인 (패드 A) ──
+	# ── 타이틀 → 시작하기 (패드 A) ──
 	await tap(JOY_BUTTON_A)
-	check(await wait_screen(S.ORDER_SELECT), "패드 A: 새 캠페인 → 의뢰 선택")
+	check(await wait_screen(S.ORDER_SELECT), "패드 A: 시작하기 → 의뢰 선택")
 	var gs := main.state
-	check(gs.gold == Balance.START_GOLD and gs.order_number == 0 and gs.offers.size() == 1 and gs.offers[0]["tutorial"], "첫 의뢰는 연습 의뢰 하나")
+	check(gs.gold == Balance.START_GOLD and gs.order_number == 0 and gs.offers.size() == 2 and gs.location_id() == "village", "마을 대장간 · 의뢰 2개")
+	check(int(gs.offers[0]["min_level"]) < int(gs.offers[1]["min_level"]), "왼쪽 안정 의뢰 < 오른쪽 고수익 의뢰")
 	check(main.device_style != "keyboard" and main.device_style != "mouse", "패드 입력 후 버튼 표기가 패드로 전환 (%s)" % main.device_style)
-	check(main.has_save, "새 판 시작 즉시 자동 저장")
+	check(main.has_save, "새 게임 시작 즉시 자동 저장")
+	# 아직 번 금화가 없으면 환생 불가
+	await tap(JOY_BUTTON_B)
+	check(await wait_screen(S.PAUSE), "B → 일시 정지")
+	check(not main.menu_items()[item_index("rebirth")]["enabled"], "번 금화가 없으면 환생 항목 꺼짐")
+	await pad_to("rebirth")
 	await tap(JOY_BUTTON_A)
-	check(await wait_screen(S.BLANK), "의뢰 받기 → 새 검 준비")
-	check(main.menu_index == 2, "새 검 화면 기본 선택 = 단조 시작")
+	check(main.screen == S.PAUSE and main.message_kind == "warn", "꺼진 환생 선택 → 안내만 (%s)" % main.message)
+	await tap(JOY_BUTTON_B)
+	check(await wait_screen(S.ORDER_SELECT), "B → 의뢰 선택으로 복귀")
 	await tap(JOY_BUTTON_A)
-	check(await wait_screen(S.FORGE), "단조 시작 → 대장간")
+	check(await wait_screen(S.FORGE), "의뢰 받기 → 바로 대장간")
 	check(gs.has_sword() and gs.sword_id == "iron" and gs.level == 0, "무쇠 장검 +0 준비")
+	check(gs.gold == Balance.START_GOLD - gs.blank_gold_cost(), "새 검 재료값 차감")
 	var start_gold := gs.gold
 
 	# ── 스틱·십자키로 행동 고르기 ──
 	axis(JOY_AXIS_LEFT_X, 1.0)
 	await frames(4)
-	check(main.forge_focus == 1, "왼쪽 스틱 → 담금질 선택")
+	check(main.forge_focus == 1, "왼쪽 스틱 → 강타 선택")
 	axis(JOY_AXIS_LEFT_X, 0.0)
 	await frames(4)
 	await tap(JOY_BUTTON_DPAD_RIGHT)
@@ -295,6 +314,7 @@ func _full_flow() -> void:
 	main.test_speed = 1.0
 	main.debug_next_roll = 950
 	var during_busy := 0
+	var t_start := Time.get_ticks_msec()
 	for i in range(6):
 		pad(JOY_BUTTON_A, true)
 		await frames(1)
@@ -303,10 +323,29 @@ func _full_flow() -> void:
 		if main.busy:
 			during_busy += 1
 	await wait_idle()
-	main.test_speed = 8.0
+	var took := Time.get_ticks_msec() - t_start
 	check(during_busy >= 5 and main.strike_counter == c1 + 1, "연출 중 연타 6회 → 타격 1회 (%d, 연출 중 입력 %d)" % [main.strike_counter - c1, during_busy])
+	check(took < 1100, "연출 중 버튼 → 망치질 연출을 빨리 넘김 (%dms)" % took)
+	# 넘긴 직후 바로 누른 버튼은 다음 타격으로 쓰이지 않는다
+	var c1b: int = main.strike_counter
+	pad(JOY_BUTTON_A, true)
+	await frames(1)
+	pad(JOY_BUTTON_A, false)
+	await frames(2)
+	check(main.strike_counter == c1b, "연출이 끝난 직후의 연타는 무시 (실수 타격 방지)")
+	# 끝까지 기다리면 망치질(긴장 연출) 소리가 난다
+	Sfx.played.clear()
+	await wait_grace()
+	main.debug_next_roll = 950
+	pad(JOY_BUTTON_A, true)
+	await frames(1)
+	pad(JOY_BUTTON_A, false)
+	await wait_idle()
+	check(Sfx.played.has("tap_1") and Sfx.played.has("tap_2") and Sfx.played.has("strike"), "망치질 2번 → 내려치기 소리")
+	main.test_speed = 8.0
 
 	# ── 키보드 ──
+	await wait_grace()
 	var c2: int = main.strike_counter
 	main.debug_next_roll = 950
 	key(KEY_SPACE, true)
@@ -319,19 +358,29 @@ func _full_flow() -> void:
 	check(main.strike_counter == c2 + 1, "Space 누름 + 키 반복 5회 → 타격 1회")
 	check(main.device_style == "keyboard", "키보드 입력 후 버튼 표기가 키보드로 전환")
 
-	# ── 담금질 (X) ──
-	var h0 := gs.heat
-	await tap(JOY_BUTTON_X)
-	check(gs.heat == maxi(0, h0 - Balance.QUENCH_DROP), "X 담금질: 열 %d → %d" % [h0, gs.heat])
+	# ── 강타 (X / Q) ──
+	var g_pw := gs.gold
+	var pw_cost := gs.strike_cost(true)
+	check(pw_cost > gs.strike_cost(false), "강타가 더 비쌈 (%d)" % pw_cost)
+	Sfx.played.clear()
+	await strike_pad_power(950)
+	check(gs.gold == g_pw - pw_cost and gs.stats["power_strikes"] == 1, "X 강타: 비용 %d" % pw_cost)
+	check(main.last_strike["power"] and Sfx.played.has("power_windup") and Sfx.played.has("power_slam"), "강타 연출·효과음")
+	await wait_grace()
+	main.debug_next_roll = 950
+	await tap_key(KEY_Q)
+	await wait_idle()
+	check(gs.stats["power_strikes"] == 2, "Q 강타")
 
 	# ── 마우스 ──
 	var qpos := await region_center("forge", 1)
 	mouse_move(qpos)
 	await frames(3)
-	check(main.forge_focus == 1 and main.device_style == "mouse", "마우스를 올리면 담금질 버튼 선택")
+	check(main.forge_focus == 1 and main.device_style == "mouse", "마우스를 올리면 강타 버튼 선택")
 	var spos := await region_center("forge", 0)
 	var c3: int = main.strike_counter
 	main.debug_next_roll = 950
+	await wait_grace()
 	await mouse_click(spos)
 	await wait_idle()
 	check(main.strike_counter == c3 + 1, "마우스 클릭 → 타격 1회")
@@ -344,9 +393,22 @@ func _full_flow() -> void:
 	check(main.last_strike["odds"] == shown, "타격 직전 표시 확률과 판정 확률이 같음")
 	check(main.last_rumble in ["great", "success", "hold", "break", "guard"], "결과별 진동 요청 (%s)" % main.last_rumble)
 
+	# ── 판정이 드러나기 전에는 결과(단계·콤보·보상)를 미리 보여 주지 않는다 ──
+	main.test_speed = 1.0
+	var lv0 := gs.level
+	await wait_grace()
+	main.debug_next_roll = 100
+	await tap(JOY_BUTTON_A)
+	await frames(3)
+	check(main.busy and not main.forge_view.revealed() and gs.level > lv0 and main.view_state().level == lv0, "망치질 중에는 화면에 이전 단계 표시 (+%d)" % lv0)
+	check(main.view_state().gold == gs.gold, "비용은 바로 빠져 보임")
+	await wait_idle()
+	check(main.view_state() == gs, "연출이 끝나면 실제 상태 표시")
+	main.test_speed = 8.0
+
 	# ── 첫 주문 완료 ──
 	await forge_until_deliverable()
-	check(gs.stats["break"] == 0, "연습 주문에서 파괴 없음")
+	check(gs.stats["break"] == 0, "첫 주문(+%d)에서 파괴 없음" % gs.order["min_level"])
 	var reward := gs.current_reward()
 	var bonus := gs.objective_bonus()
 	var g_before := gs.gold
@@ -364,9 +426,31 @@ func _full_flow() -> void:
 		check(main.menu_items().size() == 2, "이벤트 선택지 2개 (%s)" % gs.event["id"])
 		await tap(JOY_BUTTON_DPAD_DOWN)
 		check(main.menu_index == 1, "십자키로 이벤트 선택지 이동")
-		await tap(JOY_BUTTON_A)
-	check(await wait_screen(S.SHOP), "장터 열림")
-	check(main.menu_items().size() == gs.shop["tools"].size() + 3, "장터 항목: 도구 + 고철·다시 진열·나가기")
+		await tap(JOY_BUTTON_DPAD_UP)
+	else:
+		check(await wait_screen(S.SHOP), "이벤트가 없으면 바로 장터")
+		gs.phase = "event"
+		gs.event = {}
+		main._go(S.EVENT)
+		await frames(3)
+	# 주사위 도박: 굴리는 연출 → 판돈만큼 얻거나 잃음
+	gs.event = {"id": "dice", "bet": 50}
+	main.menu_index = 0
+	var g_dice := gs.gold
+	await tap(JOY_BUTTON_A)
+	check(main.busy and not main.gamble_anim.is_empty() and main.screen == S.EVENT, "주사위를 굴리는 동안 결과를 숨김")
+	var spin_done := false
+	for i in range(400):
+		await get_tree().process_frame
+		if not main.gamble_anim.is_empty() and main.gamble_anim["done"]:
+			spin_done = true
+			break
+	check(spin_done, "굴린 뒤 결과 공개")
+	check(await wait_screen(S.SHOP), "도박 이벤트 → 장터 열림")
+	var dice_win: bool = gs.gold > g_dice
+	check(gs.gold == g_dice + (50 if dice_win else -50), "주사위: 판돈 ±50 (%d → %d)" % [g_dice, gs.gold])
+	check(main.message_kind == ("great" if dice_win else "break") and Sfx.played.has("gamble_win" if dice_win else "gamble_lose"), "결과 문구·효과음")
+	check(main.menu_items().size() == gs.shop["tools"].size() + 3, "장터 항목: 유물 + 수상한 꾸러미·다시 진열·나가기")
 	# 살 수 있는 도구 고르기 (패드)
 	var buy_i := -1
 	var items := main.menu_items()
@@ -382,29 +466,32 @@ func _full_flow() -> void:
 	var tid: String = main.menu_items()[buy_i]["tool"]
 	var gold_b := gs.gold
 	await tap(JOY_BUTTON_A)
-	check(gs.has_tool(tid) and gs.gold == gold_b - gs.tool_price(tid), "패드로 도구 구매 (%s)" % tid)
+	check(gs.has_tool(tid) and gs.gold == gold_b - gs.tool_price(tid), "패드로 유물 구매 (%s)" % tid)
 	check(Sfx.played.has("buy"), "구매 효과음")
-	# 도구함이 가득 찼을 때 교체 (패드)
+	# 유물 칸이 가득 찼을 때 교체 (패드)
 	gs.gold += 100000
-	gs.tools = ["precise_hammer", "heavy_anvil", "master_tongs", "bellows"]
+	gs.tools = ["heavy_anvil", "merchant_scale", "twin_anvil", "glass_hammer"]
 	for t2 in gs.tools:
 		gs.tool_paid[t2] = 100
-	gs.shop["tools"] = ["apron", "slow_coals"]
+	gs.shop["tools"] = ["war_drum", "midas_touch"]
 	main.menu_index = 0
 	await frames(3)
 	await tap(JOY_BUTTON_A)
-	check(main.shop_replace_id == "apron" and main.menu_items().size() == 5, "가득 찬 도구함 → 교체할 칸 고르기")
+	check(main.shop_replace_id == "war_drum" and main.menu_items().size() == 5, "가득 찬 유물 칸 → 교체할 칸 고르기")
 	await tap(JOY_BUTTON_B)
 	check(main.shop_replace_id == "" and main.screen == S.SHOP, "B → 교체 취소")
 	await tap(JOY_BUTTON_A)
 	await tap(JOY_BUTTON_DPAD_DOWN)
 	await tap(JOY_BUTTON_A)
-	check(gs.has_tool("apron") and not gs.has_tool("heavy_anvil") and gs.tools.size() == 4, "두 번째 칸(묵직한 모루)을 가죽 앞치마로 교체")
-	# 마우스로 고철 꾸러미 사고 장터 나가기
-	var scrap_b := gs.scrap
+	check(gs.has_tool("war_drum") and not gs.has_tool("merchant_scale") and gs.tools.size() == 4, "두 번째 칸(상인의 저울)을 전쟁 북으로 교체")
+	# 마우스로 수상한 꾸러미 사고 장터 나가기
+	gs.tools.pop_back()
+	gs.shop["mystery_left"] = 1
+	main._sync()
+	Sfx.played.clear()
 	await wait_grace()
-	await mouse_click(await region_center("menu", item_index("scrap")))
-	check(gs.scrap == scrap_b + Balance.SCRAP_BUNDLE_SCRAP, "마우스 클릭으로 고철 꾸러미 구매")
+	await mouse_click(await region_center("menu", item_index("mystery")))
+	check(gs.tools.size() == 4 and int(gs.shop["mystery_left"]) == 0 and Sfx.played.has("relic"), "마우스 클릭으로 수상한 꾸러미 → 무작위 유물 (%s)" % gs.tools.back())
 	await mouse_click(await region_center("menu", item_index("leave")))
 	check(await wait_screen(S.ORDER_SELECT) and gs.offers.size() == 2, "장터 나가기 → 의뢰 2개 중 선택")
 
@@ -417,10 +504,28 @@ func _full_flow() -> void:
 	await tap(JOY_BUTTON_DPAD_RIGHT)
 	var pick: Dictionary = gs.offers[1]
 	await tap(JOY_BUTTON_A)
-	check(await wait_screen(S.BLANK) and gs.order["client"] == pick["client"] and int(gs.order["min_level"]) == int(pick["min_level"]), "고른 의뢰 수락 (%s +%d)" % [pick["client"], pick["min_level"]])
-	await tap(JOY_BUTTON_A)
-	await wait_screen(S.FORGE)
-	check(gs.next_odds() == ForgeRules.get_odds(gs.sword_id, gs.level, gs.heat, gs.mods()), "도구 보정이 들어간 확률을 표시")
+	check(await wait_screen(S.FORGE) and gs.order["sword"] == pick["sword"] and int(gs.order["min_level"]) == int(pick["min_level"]), "고른 의뢰 수락 (%s +%d)" % [pick["sword"], pick["min_level"]])
+	check(gs.next_odds() == ForgeRules.get_odds(gs.sword_id, gs.level, gs.mods()), "유물 보정이 들어간 확률을 표시")
+	check(gs.next_odds(true) == ForgeRules.get_odds(gs.sword_id, gs.level, gs.mods(), true), "강타 확률도 유물 보정 포함")
+	gs.tools = []                                    # 이후 판정을 예측할 수 있게 유물을 비운다
+	# ── 피버: 게이지가 차면 몇 번 공짜 + 대성공↑ 파괴↓ ──
+	gs.fever_left = 0
+	gs.fever_gauge = gs.fever_need() - 1
+	gs.level = 0
+	var odds_before := gs.next_odds()
+	Sfx.played.clear()
+	await strike_pad(950)
+	check(gs.in_fever() and main.last_strike.get("fever_start", false) and gs.fever_left == gs.fever_length(), "게이지가 차면 피버 시작 (%d번)" % gs.fever_left)
+	check(Sfx.played.has("fever") and gs.stats["fevers"] >= 1, "피버 효과음·기록")
+	check(Profile.is_done("first_fever"), "도전과제 '불이 붙었다'")
+	var gf := gs.gold
+	var fo := gs.next_odds()
+	check(fo["great"] > odds_before["great"] and gs.strike_cost() == 0, "피버: 대성공↑ · 비용 0")
+	await strike_pad(950)
+	check(gs.gold == gf and int(main.last_strike["cost"]) == 0 and main.last_strike["fever"], "피버 중 타격은 공짜")
+	while gs.in_fever():
+		await strike_pad(950)
+	check(not gs.in_fever() and gs.strike_cost() > 0, "피버가 끝나면 다시 유료")
 	await forge_until_deliverable(0, true)
 	await tap(JOY_BUTTON_Y)
 	check(await wait_screen(S.ORDER_DONE), "주문 2 납품")
@@ -428,96 +533,126 @@ func _full_flow() -> void:
 	# ── 파괴 → 재도전 (주문 3) ──
 	await advance_to_select()
 	await tap(JOY_BUTTON_A)
-	await wait_screen(S.BLANK)
-	await tap(JOY_BUTTON_A)
 	await wait_screen(S.FORGE)
+	gs.tools = ["insurance"]
 	while gs.next_odds()["break"] == 0:
 		await strike_pad(100)
 	var breaks_before: int = gs.stats["break"]
+	var spent_before := gs.blade_spent + gs.strike_cost()
+	var lv_broken := gs.level
 	await strike_pad(999)
-	check(gs.stats["break"] == breaks_before + 1, "파괴 판정 (판정값 999)")
-	check(await wait_screen(S.BLANK), "파괴 후 새 검 준비 화면")
-	check(not gs.has_sword() and gs.scrap > 0, "파괴 → 고철 %d 보유" % gs.scrap)
-	await tap(JOY_BUTTON_DPAD_UP)
-	await tap(JOY_BUTTON_DPAD_UP)
-	check(main.menu_index == 0, "십자키 ↑ ↑ → 녹여넣기 행")
-	var scrap_before := gs.scrap
-	await tap(JOY_BUTTON_DPAD_RIGHT)
-	check(main.blank_preforge == 1, "십자키 → 시작 단계 +1")
-	await tap(JOY_BUTTON_DPAD_DOWN)
-	await tap(JOY_BUTTON_DPAD_DOWN)
-	await tap(JOY_BUTTON_A)
-	check(await wait_screen(S.FORGE), "재도전 검 시작")
-	check(gs.level == 1 and gs.scrap == scrap_before - ForgeRules.melt_cost(gs.sword_id, gs.mods()), "고철 투자로 +1부터 시작")
+	check(gs.stats["break"] == breaks_before + 1 and main.last_strike["effective"] == "break", "파괴 판정 (판정값 999)")
+	check(int(main.last_strike["refund"]) == int(round(spent_before * 0.5)), "보험 증서: 쓴 금화 절반 환급 (%d)" % main.last_strike["refund"])
+	check(main.screen == S.FORGE and gs.has_sword() and gs.level == 0, "파괴 → 새 검이 바로 모루에 올라감")
+	check(main.message_kind == "break" and main.message.contains("+%d" % lv_broken), "파괴 문구 유지 (%s)" % main.message)
 	await forge_until_deliverable(0, true)
 	await tap(JOY_BUTTON_Y)
 	await wait_screen(S.ORDER_DONE)
 
-	# ── 나머지 주문 (판정값을 성공 구간으로 지정해 빠르게) ──
-	var chapter_screens := 0
-	for oi in range(3, Campaign.total_orders()):
-		await advance_to_select()
-		check(main.screen == S.ORDER_SELECT and gs.order_number == oi, "주문 %d 의뢰 선택" % (oi + 1))
-		await play_order(true)
-		check(main.screen == S.ORDER_DONE, "주문 %d 납품" % (oi + 1))
-		if gs.last_delivery.get("chapter_done", false) and not gs.finished:
-			await tap(JOY_BUTTON_A)
-			if await wait_screen(S.CHAPTER_CLEAR, 200):
-				chapter_screens += 1
-	check(chapter_screens == 2, "1·2장 완료 화면 (%d)" % chapter_screens)
-	check(gs.chapter_index == 2 and gs.stats["chapters_cleared"] == 3, "3장까지 완료")
-	check(gs.finished, "마지막 의뢰 납품 → 캠페인 완료")
-	await tap(JOY_BUTTON_A)
-	check(await wait_screen(S.ENDING), "엔딩")
-	check(Profile.is_done("campaign") and Profile.endless_unlocked(), "도전과제 '대관식의 검' → 무한 단조 해금")
-	check(int(Profile.life["campaign_clears"]) == 1 and int(Profile.records["best_gold"]) == gs.gold, "클리어 기록 저장")
-	check(not main.has_save, "엔딩 후 진행 저장 삭제")
-	check(Sfx.played.has("ending"), "엔딩 효과음")
-
-	# ── 엔딩 → 무한 단조 ──
-	check(item_index("endless") == 1, "엔딩 메뉴에 무한 단조")
-	await tap(JOY_BUTTON_DPAD_RIGHT)
-	await tap(JOY_BUTTON_A)
-	check(await wait_screen(S.ORDER_SELECT), "무한 단조 시작")
-	gs = main.state
-	check(gs.mode == "endless" and gs.gold == Balance.ENDLESS_START_GOLD and gs.offers.size() == 2, "무한 단조 초기 상태")
-	await play_order(true)
-	check(gs.order_number == 1 and gs.stats["endless_orders"] == 1, "무한 단조 주문 1 납품")
+	# ── 주문은 끝없이: 요구 단계가 오르고 5번째마다 큰 의뢰 ──
 	await advance_to_select()
+	check(main.screen == S.ORDER_SELECT and gs.order_number == 3, "주문 4 의뢰 선택")
+	await play_order(true)
+	await advance_to_select()
+	check(gs.order_number == 4 and gs.offers[1]["boss"] and not gs.offers[0]["boss"], "5번째 주문: 오른쪽은 큰 의뢰")
+	check(int(gs.offers[0]["min_level"]) > int(Campaign.location(0)["base_level"]), "요구 단계 상승 (+%d)" % gs.offers[0]["min_level"])
 
-	# ── 저장하고 타이틀로 → 이어하기 ──
+	# ── 목표 단계 달성 → 환생하면 항구로 ──
+	await tap(JOY_BUTTON_A)
+	await wait_screen(S.FORGE)
+	var goal := gs.location_goal()
+	gs.fever_left = 0
+	gs.gold += 20000
+	gs.level = goal - 1
+	main._sync()
+	Sfx.played.clear()
+	await strike_pad(success_roll())
+	check(gs.goal_progress() == 1 and not gs.can_move() and main.message.contains("1/%d" % gs.location_goal_count()), "+%d 검 첫 자루 → 진행 표시 (%s)" % [goal, main.message])
+	gs.meta["goal_progress"] = gs.location_goal_count() - 1
+	gs.blade_goal = false
+	gs.level = goal - 1
+	Sfx.played.clear()
+	await strike_pad(success_roll())
+	check(gs.level == goal and gs.can_move(), "+%d 검 %d자루 → 이동 준비" % [goal, gs.location_goal_count()])
+	check(main.message.contains(Loc.t("loc.harbor")) and Sfx.played.has("achievement"), "목표 달성 알림 (%s)" % main.message)
+	var emb := gs.rebirth_embers() + gs.move_bonus()
+	check(emb > int(Campaign.location(1)["move_bonus"]), "환생하면 받을 불씨 %d (도착 선물 포함)" % emb)
+	await tap(JOY_BUTTON_B)
+	await wait_screen(S.PAUSE)
+	var rb: Dictionary = main.menu_items()[item_index("rebirth")]
+	check(rb["enabled"] and String(rb["label"]).contains(Loc.t("loc.harbor")) and String(rb["label"]).contains(str(emb)), "일시 정지: %s" % rb["label"])
+	await pad_to("rebirth")
+	await tap(JOY_BUTTON_A)
+	check(await wait_screen(S.CONFIRM) and main.confirm_kind == "rebirth" and main.menu_index == 1, "환생 확인 (기본 '아니오')")
+	await tap(JOY_BUTTON_B)
+	check(await wait_screen(S.PAUSE) and main.menu_items()[main.menu_index]["id"] == "rebirth", "B → 확인 취소 (포커스 복귀)")
+	await tap(JOY_BUTTON_A)
+	await wait_screen(S.CONFIRM)
+	await tap(JOY_BUTTON_DPAD_UP)
+	Sfx.played.clear()
+	await tap(JOY_BUTTON_A)
+	check(await wait_screen(S.ARRIVAL), "환생 → 새 대장간 도착 화면")
+	check(gs.location_id() == "harbor" and int(gs.meta["embers"]) == emb and int(gs.meta["rebirths"]) == 1, "항구로 이동 · 불씨 %d" % gs.meta["embers"])
+	check(Sfx.played.has("rebirth") and Sfx.played.has("arrive"), "환생·도착 효과음")
+	check(Profile.is_done("first_rebirth") and Profile.is_done("reach_harbor"), "도전과제 '다시 태어나다' · '바다 냄새'")
+	check(main.has_save, "환생해도 진행은 저장")
+	await tap(JOY_BUTTON_A)
+	var n_up := Balance.UPGRADE_IDS.size()
+	check(await wait_screen(S.REBIRTH) and main.menu_index == n_up, "영구 강화 화면 ('새 삶 시작'에 포커스)")
+	# 패드로 카드 고르기 (5열 × 2줄)
+	await tap(JOY_BUTTON_DPAD_UP)
+	check(main.menu_index == n_up - Main.REBIRTH_COLS + Main.REBIRTH_COLS / 2, "↑ → 둘째 줄 가운데 (%d)" % main.menu_index)
+	await tap(JOY_BUTTON_DPAD_UP)
+	check(main.menu_index == Main.REBIRTH_COLS / 2, "↑ → 첫 줄 (%d)" % main.menu_index)
+	while main.menu_index > 0:
+		await tap(JOY_BUTTON_DPAD_LEFT)
+	var e0 := int(gs.meta["embers"])
+	var uc0 := gs.upgrade_cost("steady_hand")
+	await tap(JOY_BUTTON_A)
+	check(gs.upgrade_level("steady_hand") == 1 and int(gs.meta["embers"]) == e0 - uc0, "A → 단단한 손 1단계 (불씨 −%d)" % uc0)
+	check(main.message.contains(Loc.t("up.steady_hand")), "구매 알림 (%s)" % main.message)
+	await tap(JOY_BUTTON_DPAD_DOWN)
+	for i in range(3):
+		await tap(JOY_BUTTON_DPAD_RIGHT)
+	check(Balance.UPGRADE_IDS[main.menu_index] == "relic_pouch", "↓ → → → 유물 주머니")
+	await tap(JOY_BUTTON_A)
+	check(main.message_kind == "warn" and gs.upgrade_level("relic_pouch") == 0, "왕성 강화는 잠김 → 안내만")
+	# 마우스로 카드 클릭
+	gs.meta["embers"] = int(gs.meta["embers"]) + 200
+	await wait_grace()
+	var pm := Balance.UPGRADE_IDS.find("power_master")
+	await mouse_click(await region_center("menu", pm))
+	check(gs.upgrade_level("power_master") == 1, "마우스 클릭 → 강타 숙련 (항구에서 열림)")
+	await tap(JOY_BUTTON_DPAD_DOWN)
+	check(main.menu_index == n_up, "↓ → 새 삶 시작")
+	await tap(JOY_BUTTON_A)
+	check(await wait_screen(S.ORDER_SELECT), "새 삶 시작 → 의뢰 선택")
+	check(gs.gold == Balance.START_GOLD and gs.order_number == 0 and gs.tools.is_empty() and gs.location_id() == "harbor", "항구에서 새 삶: 금화·유물·주문 처음부터")
+	check(float(gs.mods()["reward_mul"]) > 1.0 and float(gs.mods()["power_break_mul"]) < Balance.POWER_BREAK_MUL, "항구 혜택·강화가 규칙에 반영")
+
+	# ── 저장하고 타이틀로 → 처음부터(취소) → 이어하기 ──
 	var saved_gold := gs.gold
-	var saved_hist := gs.history.duplicate()
+	var saved_meta := {"embers": gs.meta["embers"], "location": gs.meta["location"], "rebirths": gs.meta["rebirths"], "upgrades": gs.meta["upgrades"].duplicate()}
 	await tap(JOY_BUTTON_B)
 	check(await wait_screen(S.PAUSE), "B → 일시 정지")
 	await pad_to("title")
 	await tap(JOY_BUTTON_A)
 	check(await wait_screen(S.TITLE), "저장하고 타이틀로")
-	check(main.has_save and main.menu_items()[0]["id"] == "continue", "타이틀 첫 항목 = 이어하기")
-	main.state = GameState.new()                       # 메모리의 판을 지워도
+	check(main.has_save and main.menu_items()[0]["id"] == "continue" and item_index("new_game") == 1, "타이틀: 이어하기 · 처음부터")
+	await pad_to("new_game")
+	await tap(JOY_BUTTON_A)
+	check(await wait_screen(S.CONFIRM) and main.confirm_kind == "new_game" and main.menu_index == 1, "처음부터 확인 (기본 '아니오')")
+	await tap(JOY_BUTTON_B)
+	check(await wait_screen(S.TITLE) and main.menu_items()[main.menu_index]["id"] == "new_game", "B → 취소 (포커스 복귀)")
+	await pad_to("continue")
+	main.state = GameState.new()                       # 메모리의 상태를 지워도
 	await tap(JOY_BUTTON_A)
 	check(await wait_screen(S.ORDER_SELECT), "이어하기 → 의뢰 선택 화면")
 	gs = main.state
-	check(gs.mode == "endless" and gs.gold == saved_gold and gs.history == saved_hist and gs.order_number == 1, "이어하기로 같은 판 복원")
-
-	# ── 새 판 확인 대화상자 ──
-	await tap(JOY_BUTTON_B)
-	await wait_screen(S.PAUSE)
-	await pad_to("restart")
-	await tap(JOY_BUTTON_A)
-	check(await wait_screen(S.CONFIRM) and main.menu_index == 1, "확인 대화상자 (기본 '아니오')")
-	await tap(JOY_BUTTON_B)
-	check(await wait_screen(S.PAUSE) and main.menu_items()[main.menu_index]["id"] == "restart", "B → 확인 취소 (포커스 복귀)")
-	await tap(JOY_BUTTON_A)
-	await wait_screen(S.CONFIRM)
-	await tap(JOY_BUTTON_DPAD_UP)
-	await tap(JOY_BUTTON_A)
-	check(await wait_screen(S.ORDER_SELECT) and main.state.order_number == 0 and main.state.mode == "endless", "예 → 같은 모드로 새 판")
-	gs = main.state
+	var got_meta := {"embers": gs.meta["embers"], "location": gs.meta["location"], "rebirths": gs.meta["rebirths"], "upgrades": gs.meta["upgrades"]}
+	check(gs.gold == saved_gold and got_meta == saved_meta, "이어하기로 삶·불씨·강화·장소 복원")
 
 	# ── 패드 연결 끊김 ──
-	await tap(JOY_BUTTON_A)
-	await wait_screen(S.BLANK)
 	await tap(JOY_BUTTON_A)
 	await wait_screen(S.FORGE)
 	main.active_joy = 0
@@ -542,15 +677,23 @@ func _full_flow() -> void:
 	await frames(5)
 	check(not main.disconnected, "패드가 없어도 키보드 Enter로 재개")
 
-	# ── 파산 → 바로 새 판 ──
+	# ── 파산 → 강제 환생 ──
 	await wait_grace()
 	gs.gold = 0
-	gs.scrap = 0
+	gs.fever_left = 0
+	gs.stats["gold_earned"] = 250 * 25
+	var reb0 := int(gs.meta["rebirths"])
+	var emb0 := int(gs.meta["embers"])
+	var full := gs.rebirth_embers(false)
 	await tap(JOY_BUTTON_A)
-	check(await wait_screen(S.GAMEOVER), "금화·고철이 없으면 파산 화면")
-	check(Profile.is_done("bankrupt") and not main.has_save, "도전과제 '빈털터리' · 진행 저장 삭제")
+	check(await wait_screen(S.GAMEOVER), "타격할 금화가 없고 납품도 못 하면 파산 → 강제 환생")
+	var lr: Dictionary = gs.meta["last_rebirth"]
+	check(int(gs.meta["rebirths"]) == reb0 + 1 and lr["forced"] and int(lr["earned"]) < full and int(gs.meta["embers"]) == emb0 + int(lr["earned"]), "파산 환생: 불씨 %d (정상 %d)" % [lr["earned"], full])
+	check(Profile.is_done("bankrupt") and main.has_save, "도전과제 '빈털터리' · 진행은 저장 유지")
 	await tap(JOY_BUTTON_A)
-	check(await wait_screen(S.ORDER_SELECT) and main.state.gold == Balance.ENDLESS_START_GOLD, "파산 → 바로 새 판")
+	check(await wait_screen(S.REBIRTH), "파산 → 영구 강화")
+	await tap(JOY_BUTTON_A)
+	check(await wait_screen(S.ORDER_SELECT) and main.state.gold == Balance.START_GOLD and main.state.location_id() == "harbor", "새 삶 시작 (항구 유지)")
 
 	# ── 설정: 효과음 볼륨·언어 ──
 	await tap(JOY_BUTTON_B)
@@ -613,13 +756,13 @@ func _full_flow() -> void:
 	await wait_grace()
 	await mouse_click(await region_center("menu", item_index("title")))
 	check(await wait_screen(S.TITLE), "마우스 클릭: 저장하고 타이틀로")
-	var cpos := await region_center("menu", item_index("campaign"))
+	var cpos := await region_center("menu", item_index("new_game"))
 	mouse_move(cpos)
 	await frames(3)
-	check(main.menu_index == item_index("campaign"), "마우스 가리키기로 메뉴 선택")
+	check(main.menu_index == item_index("new_game"), "마우스 가리키기로 메뉴 선택")
 	await wait_grace()
 	await mouse_click(cpos)
-	check(await wait_screen(S.CONFIRM), "진행 중인 판이 있으면 새 캠페인 확인")
+	check(await wait_screen(S.CONFIRM), "처음부터 → 확인")
 	await wait_grace()
 	await mouse_click(Vector2(640, 400), MOUSE_BUTTON_RIGHT)
 	check(await wait_screen(S.TITLE), "우클릭 → 확인 취소")
@@ -630,17 +773,15 @@ func _full_flow() -> void:
 	await mouse_click(Vector2(640, 400), MOUSE_BUTTON_RIGHT)
 	check(await wait_screen(S.TITLE), "우클릭 → 뒤로")
 	await wait_grace()
-	await mouse_click(await region_center("menu", item_index("campaign")))
+	await mouse_click(await region_center("menu", item_index("new_game")))
 	await wait_screen(S.CONFIRM)
 	await wait_grace()
 	await mouse_click(await region_center("menu", 0))
-	check(await wait_screen(S.ORDER_SELECT) and main.state.mode == "campaign" and main.state.order_number == 0, "마우스: 예 → 새 캠페인")
+	check(await wait_screen(S.ORDER_SELECT) and main.state.order_number == 0 and main.state.location_id() == "village"
+		and int(main.state.meta["embers"]) == 0 and int(main.state.meta["rebirths"]) == 0, "마우스: 예 → 처음부터 (마을 · 불씨 0)")
 	await wait_grace()
 	await mouse_click(await region_center("menu", 0))
-	check(await wait_screen(S.BLANK), "마우스 클릭 → 의뢰 받기")
-	await wait_grace()
-	await mouse_click(await region_center("menu", 2))
-	check(await wait_screen(S.FORGE), "마우스 클릭 → 단조 시작")
+	check(await wait_screen(S.FORGE), "마우스 클릭 → 의뢰 받기 → 대장간")
 	await wait_grace()
 	var c4: int = main.strike_counter
 	var sp := await region_center("forge", 0)
@@ -676,7 +817,7 @@ func _capture_tour() -> void:
 	await tap(JOY_BUTTON_B)
 	await wait_screen(S.TITLE)
 	# 도전과제 몇 개를 달성한 상태로 화면 확인
-	for id in ["first_delivery", "chapter1", "level10", "first_break", "guard_save", "streak10"]:
+	for id in ["first_delivery", "first_fever", "level10", "first_break", "streak10", "coin_win", "first_rebirth"]:
 		Profile.achievements[id] = 1
 	Profile.life["strikes"] = 640
 	Profile.life["deliveries"] = 23
@@ -692,29 +833,29 @@ func _capture_tour() -> void:
 	await shot("achievements_4")
 	await tap(JOY_BUTTON_B)
 	await wait_screen(S.TITLE)
-	await pad_to("campaign")
+	await pad_to("start")
 	await tap(JOY_BUTTON_A)
 	await wait_screen(S.ORDER_SELECT)
 	await frames(20)
-	await shot("select_tutorial")
-	await tap(JOY_BUTTON_A)
-	await wait_screen(S.BLANK)
-	await frames(10)
-	await shot("blank")
+	await shot("select_first")
 	await tap(JOY_BUTTON_A)
 	await wait_screen(S.FORGE)
 	await frames(60)
 	await shot("forge_start")
 	var gs := main.state
+	# 망치질 연출: 두드리는 중 → 결과
 	await wait_grace()
 	main.debug_next_roll = 0
 	await tap(JOY_BUTTON_A)
-	await get_tree().create_timer(0.42).timeout
+	await get_tree().create_timer(0.3).timeout
+	await shot("strike_tapping")
+	await wait_reveal(0.35)
 	await shot("result_great")
 	await wait_idle()
+	await wait_grace()
 	main.debug_next_roll = 999
 	await tap(JOY_BUTTON_A)
-	await get_tree().create_timer(0.36).timeout
+	await wait_reveal(0.3)
 	await shot("result_hold")
 	await wait_idle()
 	await frames(30)
@@ -724,25 +865,36 @@ func _capture_tour() -> void:
 	await wait_screen(S.ORDER_DONE)
 	await get_tree().create_timer(1.2).timeout
 	await shot("order_done")
-	# 이벤트
+	# 이벤트 4종 + 도박 연출
 	gs.phase = "event"
 	gs.gold = 900
-	gs.event = {"id": "old_chest", "tool": "lucky_horseshoe", "scrap": 6}
 	main._go(S.EVENT)
-	await frames(20)
-	await shot("event_chest")
-	gs.event = {"id": "wandering_smith", "cost": 60, "levels": 2}
+	for ev in [{"id": "dice", "bet": 50}, {"id": "fate_coin", "gold": 40}, {"id": "mystery_chest", "cost": 30}, {"id": "wandering_smith", "cost": 60, "levels": 2}]:
+		gs.event = ev
+		main.menu_index = 0
+		await frames(12)
+		await shot("event_" + String(ev["id"]))
+	gs.event = {"id": "dice", "bet": 50}
+	main.menu_index = 0
 	await frames(5)
-	await shot("event_smith")
 	await tap(JOY_BUTTON_A)
+	await get_tree().create_timer(0.6).timeout
+	await shot("gamble_rolling")
+	while not main.gamble_anim.is_empty() and not main.gamble_anim["done"]:
+		await get_tree().process_frame
+	await get_tree().create_timer(0.3).timeout
+	await shot("gamble_result")
 	await wait_screen(S.SHOP)
 	await frames(20)
-	gs.shop["tools"] = ["precise_hammer", "heavy_anvil", "chain_flame"]
-	gs.tools = ["apron"]
-	gs.tool_paid = {"apron": 150}
+	gs.shop["tools"] = ["phoenix_feather", "gambler_coin", "war_drum"]
+	gs.shop["mystery_left"] = 1
+	gs.tools = ["twin_anvil"]
+	gs.tool_paid = {"twin_anvil": 200}
+	gs.gold = 900
+	main.menu_index = 0
 	await frames(5)
 	await shot("shop")
-	gs.tools = ["apron", "slow_coals", "master_tongs", "scrap_magnet"]
+	gs.tools = ["twin_anvil", "glass_hammer", "midas_touch", "first_blow"]
 	await tap(JOY_BUTTON_A)
 	await frames(10)
 	await shot("shop_replace")
@@ -752,66 +904,147 @@ func _capture_tour() -> void:
 	await wait_screen(S.ORDER_SELECT)
 	await frames(20)
 	await shot("select_two")
-	# 중반: 도구 4개를 단 세검 +9 과열
+	# 중반: 유물 4개를 단 세검 +9, 콤보 3
 	await tap(JOY_BUTTON_DPAD_RIGHT)
-	await tap(JOY_BUTTON_A)
-	await wait_screen(S.BLANK)
-	await frames(10)
-	await shot("blank_bonus")
 	await tap(JOY_BUTTON_A)
 	await wait_screen(S.FORGE)
 	gs.gold = 1400
-	gs.scrap = 14
 	gs.level = 9
-	gs.heat = 82
 	gs.guard = 1
 	gs.success_streak = 3
-	gs.tools = ["precise_hammer", "chain_flame", "heavy_anvil", "master_tongs"]
+	gs.fever_gauge = 9
+	gs.tools = ["twin_anvil", "chain_flame", "phoenix_feather", "ward_charm"]
 	gs.stars = 3
+	gs.stats["gold_earned"] = 3600
+	gs.stats["best_level"] = 9
 	main._msg("", "")
 	main.toasts = []
 	await frames(40)
-	await shot("forge_tools_hot")
+	await shot("forge_relics")
+	main.forge_focus = 1
+	await frames(10)
+	await shot("forge_power_focus")
+	main.forge_focus = 0
+	await frames(5)
 	await _guide_shot("forge_guide", [
-		[Rect2(16, 66, 296, 482), Vector2(312, 66)],          # ① 주문·보상·보너스 목표·모루 위의 검
-		[Rect2(968, 66, 296, 482), Vector2(968, 66)],         # ② 다음 타격 확률·비용·도구
-		[Rect2(410, 318, 460, 90), Vector2(410, 318)],        # ③ 모루 위의 검
-		[Rect2(330, 452, 546, 72), Vector2(330, 452)],        # ④ 열 게이지
-		[Rect2(218, 560, 844, 92), Vector2(218, 560)],        # ⑤ 행동 버튼
-		[Rect2(500, 4, 280, 48), Vector2(492, 28)],           # ⑥ 장·주문 진행
-		[Rect2(850, 4, 424, 48), Vector2(842, 28)],           # ⑦ 별·금화·고철
+		[Rect2(16, 66, 296, 470), Vector2(312, 66)],          # ① 주문·보상·콤보·피버·보너스 목표
+		[Rect2(968, 66, 296, 470), Vector2(968, 66)],         # ② 다음 타격 확률·비용·유물
+		[Rect2(410, 300, 460, 120), Vector2(410, 300)],       # ③ 모루 위의 검
+		[Rect2(218, 560, 844, 92), Vector2(218, 560)],        # ④ 행동 버튼 (망치질 · 강타 · 납품)
+		[Rect2(450, 4, 380, 48), Vector2(442, 28)],           # ⑤ 지금 대장간 · 다음 대장간 목표
+		[Rect2(872, 4, 402, 48), Vector2(864, 28)],           # ⑥ 환생하면 받을 불씨 · 별 · 금화
 	])
+	# 강타 대성공 = 대박
 	gs.guard = 0
+	await wait_grace()
+	main.debug_next_roll = 0
+	await tap(JOY_BUTTON_X)
+	await get_tree().create_timer(0.5).timeout
+	await shot("power_windup")
+	await wait_reveal(0.45)
+	await shot("result_jackpot")
+	await wait_idle()
+	# 불사조 깃털 부활 / 파괴
+	gs.fever_left = 0
+	gs.level = 10
+	await wait_grace()
 	main.debug_next_roll = 999
 	await tap(JOY_BUTTON_A)
-	await get_tree().create_timer(0.5).timeout
-	await shot("result_break")
+	await wait_reveal(0.5)
+	await shot("result_break_or_revive")
 	await wait_idle()
-	await wait_screen(S.BLANK)
-	await frames(15)
-	await shot("blank_after_break")
-	await tap(JOY_BUTTON_A)
-	await wait_screen(S.FORGE)
-	gs.level = int(gs.order["min_level"])
-	gs.heat = 50
+	gs.tools = ["twin_anvil", "chain_flame"]
+	if gs.has_sword():
+		gs.fever_left = 0
+		gs.level = 10
+		await wait_grace()
+		main.debug_next_roll = 999
+		await tap(JOY_BUTTON_A)
+		await wait_reveal(0.5)
+		await shot("result_break")
+		await wait_idle()
 	await frames(20)
+	await shot("forge_after_break")
+	gs.level = int(gs.order["min_level"])
+	await frames(10)
 	await tap(JOY_BUTTON_Y)
 	await wait_screen(S.ORDER_DONE)
-	# 장 완료 화면
-	gs.last_delivery["chapter_done"] = true
-	gs.last_delivery["chapter_stars"] = 4
-	gs.last_delivery["chapter_stars_total"] = 5
-	gs.phase = "chapter"
-	main.message_time = 0.0
-	main._go(S.CHAPTER_CLEAR)
-	await get_tree().create_timer(1.2).timeout
-	await shot("chapter_clear")
-	# 도전과제 알림
-	main.toasts = [{"id": "streak10", "t": 0.5}]
-	gs.phase = "forge"
-	main._go(S.FORGE)
+	await get_tree().create_timer(1.0).timeout
+	await shot("order_done_relics")
+	# 피버 타임
+	await advance_to_select()
+	await tap(JOY_BUTTON_A)
+	await wait_screen(S.FORGE)
+	gs.level = 6
+	gs.fever_left = 0
+	gs.fever_gauge = gs.fever_need() - 1
+	gs.meta["goal_progress"] = 1
+	main._msg("", "")
+	main.toasts = []
+	await frames(20)
+	await shot("fever_almost")
+	await wait_grace()
+	main.debug_next_roll = success_roll()
+	await tap(JOY_BUTTON_A)
+	await wait_reveal(0.3)
+	await shot("fever_start")
+	await wait_idle()
+	main.toasts = []
+	await frames(50)
+	await shot("forge_fever")
+	# 목표 단계 달성 → 이동 준비 (마지막 한 자루)
+	gs.fever_left = 0
+	gs.meta["goal_progress"] = gs.location_goal_count() - 1
+	gs.level = gs.location_goal() - 1
+	gs.stats["gold_earned"] = 12000
+	await wait_grace()
+	main.debug_next_roll = success_roll()
+	await tap(JOY_BUTTON_A)
+	await wait_reveal(0.3)
+	await shot("goal_reached")
+	await wait_idle()
+	main.toasts = []
+	await frames(30)
+	await shot("forge_move_ready")
+	# 일시 정지 → 환생 → 도착 → 영구 강화
+	await tap(JOY_BUTTON_B)
+	await wait_screen(S.PAUSE)
 	await frames(10)
-	main.toasts = [{"id": "streak10", "t": 0.6}]
+	await shot("pause")
+	await pad_to("rebirth")
+	await tap(JOY_BUTTON_A)
+	await wait_screen(S.CONFIRM)
+	await frames(10)
+	await shot("confirm_rebirth")
+	await tap(JOY_BUTTON_DPAD_UP)
+	await tap(JOY_BUTTON_A)
+	await wait_screen(S.ARRIVAL)
+	main.toasts = []
+	await get_tree().create_timer(1.6).timeout
+	await shot("arrival")
+	await tap(JOY_BUTTON_A)
+	await wait_screen(S.REBIRTH)
+	await frames(20)
+	await shot("rebirth_upgrades")
+	await tap(JOY_BUTTON_DPAD_UP)
+	await tap(JOY_BUTTON_DPAD_UP)
+	await tap(JOY_BUTTON_DPAD_LEFT)
+	await tap(JOY_BUTTON_A)
+	await tap(JOY_BUTTON_A)
+	await frames(20)
+	await shot("rebirth_bought")
+	await tap(JOY_BUTTON_B)
+	await tap(JOY_BUTTON_A)
+	await wait_screen(S.ORDER_SELECT)
+	await frames(20)
+	await shot("harbor_select")
+	await tap(JOY_BUTTON_A)
+	await wait_screen(S.FORGE)
+	main.toasts = []
+	await frames(50)
+	await shot("harbor_forge")
+	# 도전과제 알림 · 패드 끊김
+	main.toasts = [{"id": "reach_harbor", "t": 0.6}]
 	await frames(2)
 	await shot("toast")
 	main.toasts = []
@@ -824,60 +1057,48 @@ func _capture_tour() -> void:
 	await shot("reconnected")
 	await tap(JOY_BUTTON_A)
 	await frames(5)
-	# 엔딩
-	gs.finished = true
-	gs.gold = 16800
-	gs.stars = 14
-	gs.stats["objectives_total"] = 15
-	gs.stats["strikes"] = 412
-	gs.stats["great"] = 21
-	gs.stats["break"] = 9
-	gs.stats["best_level"] = 17
-	gs.stats["max_streak"] = 8
-	gs.play_time = 1832.0
-	main.run_achievements = ["first_delivery", "chapter1", "chapter2", "campaign"]
-	gs.stats["campaign_clear"] = 1
-	Profile.achievements["campaign"] = 1
-	main._enter_ending()
+	# 파산 → 강제 환생
+	gs.stats["gold_earned"] = 9000
+	gs.stats["deliveries"] = 6
+	gs.stats["best_level"] = 11
+	gs.fever_left = 0
+	gs.gold = 0
+	main._check_bankrupt()
 	main.toasts = []
 	await frames(40)
-	await shot("ending")
-	await tap(JOY_BUTTON_DPAD_RIGHT)
+	await shot("gameover_bankrupt")
 	await tap(JOY_BUTTON_A)
-	await wait_screen(S.ORDER_SELECT)
-	await frames(10)
-	await shot("endless_select")
-	await tap(JOY_BUTTON_A)
-	await wait_screen(S.BLANK)
-	await tap(JOY_BUTTON_A)
-	await wait_screen(S.FORGE)
-	main.state.order_number = 7
+	await wait_screen(S.REBIRTH)
+	# 왕성: 모든 강화가 열린 영구 강화 화면
+	gs.meta["location"] = 2
+	gs.meta["embers"] = 1234
+	gs.meta["upgrades"] = {"steady_hand": 6, "patron": 5, "savings": 3, "keen_eye": 2, "harvest": 4, "fever_heat": 4,
+		"power_master": 2, "preheat": 1, "relic_pouch": 1, "instinct": 0}
+	main.menu_index = Balance.UPGRADE_IDS.find("relic_pouch")
 	main.toasts = []
 	await frames(20)
-	await shot("endless_forge")
+	await shot("rebirth_capital")
+	await tap(JOY_BUTTON_B)
+	await tap(JOY_BUTTON_A)
+	await wait_screen(S.ORDER_SELECT)
+	await tap(JOY_BUTTON_A)
+	await wait_screen(S.FORGE)
+	gs.tools = ["twin_anvil", "chain_flame", "phoenix_feather", "ward_charm", "lucky_horseshoe"]
+	gs.level = 12
+	gs.stats["best_level"] = 14
+	main.toasts = []
+	await frames(40)
+	await shot("capital_forge")
 	await tap(JOY_BUTTON_B)
 	await wait_screen(S.PAUSE)
-	await frames(10)
-	await shot("pause")
-	await tap(JOY_BUTTON_B)
-	main.state.gold = 0
-	main.state.scrap = 0
-	main._check_bankrupt()
-	await frames(30)
-	await shot("gameover_endless")
-	await tap(JOY_BUTTON_B)
 	await pad_to("title")
 	await tap(JOY_BUTTON_A)
 	await wait_screen(S.TITLE)
 	main.toasts = []
 	await frames(10)
 	await shot("title_after")
-	# 캠페인 파산 + 키보드·마우스 버튼 표기
-	await pad_to("campaign")
-	await tap_key(KEY_SPACE)
-	await wait_screen(S.ORDER_SELECT)
-	await tap_key(KEY_SPACE)
-	await wait_screen(S.BLANK)
+	# 키보드·마우스 버튼 표기
+	await pad_to("continue")
 	await tap_key(KEY_SPACE)
 	await wait_screen(S.FORGE)
 	await frames(30)
@@ -885,11 +1106,6 @@ func _capture_tour() -> void:
 	mouse_move(await region_center("forge", 2))
 	await frames(20)
 	await shot("forge_mouse_hints")
-	main.state.gold = 0
-	main.state.scrap = 0
-	main._check_bankrupt()
-	await frames(30)
-	await shot("gameover_campaign")
 
 
 ## README용 안내 그림: 화면 위에 번호 배지와 테두리를 겹쳐 찍는다

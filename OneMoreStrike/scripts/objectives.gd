@@ -20,20 +20,18 @@ static func status(obj: Dictionary, gs: GameState) -> Dictionary:
 		"strikes_max":
 			var s := int(os.get("strikes", 0))
 			return _s("fail" if s > n else "ok", "%d/%d" % [s, n])
-		"no_quench":
-			return _s("fail" if int(os.get("quenches", 0)) > 0 else "ok")
 		"over":
 			var need := int(gs.order.get("min_level", 0)) + n
 			var cur := gs.level if gs.has_sword() else 0
 			return _s("ok" if gs.has_sword() and cur >= need else "pending", "+%d/+%d" % [cur, need])
-		"no_hot":
-			return _s("fail" if int(os.get("hot_strikes", 0)) > 0 else "ok")
 		"streak":
 			var best := int(os.get("max_streak", 0))
 			var cur := int(gs.success_streak)
 			return _s("done" if best >= n else "pending", "%d/%d" % [mini(maxi(best, cur), n), n])
-		"no_scrap":
-			return _s("fail" if int(os.get("scrap_used", 0)) > 0 else "ok")
+		"power_great":
+			return _s("done" if int(os.get("power_greats", 0)) > 0 else "pending")
+		"no_power":
+			return _s("fail" if int(os.get("power_strikes", 0)) > 0 else "ok")
 	return _s("pending")
 
 

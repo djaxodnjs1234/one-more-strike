@@ -12,39 +12,40 @@ func _init() -> void:
 		var row: Array = Balance.BASE_ODDS[lv]
 		var line := "| +%d | %d%% | %d%% | %d%% | %d%% |" % [lv, row[0], row[1], row[2], row[3]]
 		for id in Balance.SWORD_IDS:
-			line += " %s |" % ForgeRules.format_permille(ForgeRules.get_odds(id, lv, 45)["break"])
+			line += " %s |" % ForgeRules.format_permille(ForgeRules.get_odds(id, lv)["break"])
 		print(line)
 	print("")
-	print("| 검 | 재료 | 타격 비용 | 열/타격 | 파괴 배율 | 파괴 시 고철 | 녹여넣기 | 보상 기준 |")
-	print("|---|---|---|---|---|---|---|---|")
+	print("| 검 | 재료 | 타격 비용 | 파괴 배율 | 보상 기준 |")
+	print("|---|---|---|---|---|")
 	for id in Balance.SWORD_IDS:
 		var s: Dictionary = Balance.SWORDS[id]
-		print("| %s | %d금 | %d + 단계×%d금 | +%d | ×%.2f | %d + 단계×%.1f | 고철 %d / +1단계 | %d × 1.3^단계 |" % [
-			Loc.t("sword." + id), s["blank_cost"], s["strike_base"], s["strike_step"], s["heat_gain"], s["break_mul"],
-			s["scrap_base"], s["scrap_per_level"], s["melt_cost"], s["reward_base"]])
+		print("| %s | %d금 | %d + 단계×%d금 (강타 ×%.1f) | ×%.2f | %d × %.2f^단계 |" % [
+			Loc.t("sword." + id), s["blank_cost"], s["strike_base"], s["strike_step"], Balance.POWER_COST_MUL, s["break_mul"], s["reward_base"], Balance.REWARD_GROWTH])
 	print("")
-	print("| 장 | 주문 | 요구 단계 (안정 / 고수익) | 나오는 검 | 장터 가격 |")
-	print("|---|---|---|---|---|")
-	for c in range(Balance.CHAPTERS.size()):
-		var ch: Dictionary = Balance.CHAPTERS[c]
-		for i in range(ch["slots"].size()):
-			var sl: Dictionary = ch["slots"][i]
-			if sl.has("fixed"):
-				var f: Dictionary = Balance.FIXED_ORDERS[sl["fixed"]]
-				var rw: int = f.get("reward", ForgeRules.base_reward(f["sword"], f["min_level"], f.get("boss", false)))
-				var objs := []
-				for o in f["objectives"]:
-					objs.append(Objectives.label(o))
-				print("| %s | %d | **고정: %s +%d** (보상 %d금, 목표: %s) | %s | ×%.1f |" % [Loc.t("chapter.%s.short" % ch["id"]), i + 1,
-					Loc.t("client." + String(f["client"])), f["min_level"], rw, ", ".join(objs), Loc.t("sword." + String(f["sword"])), ch["price_mul"]])
-			else:
-				var sw := []
-				for s2 in sl["swords"]:
-					sw.append(Loc.t("sword." + String(s2)))
-				print("| %s | %d | +%d / +%d | %s | ×%.1f |" % [Loc.t("chapter.%s.short" % ch["id"]), i + 1, sl["levels"][0],
-					maxi(int(sl["levels"][1]), int(sl["levels"][0]) + 1), ", ".join(sw), ch["price_mul"]])
+	print("| 대장간 | 첫 주문 | 이동 조건 | 나오는 검 | 장터 가격 | 불씨 배율 | 혜택 |")
+	print("|---|---|---|---|---|---|---|")
+	for i in range(Balance.LOCATIONS.size()):
+		var l: Dictionary = Balance.LOCATIONS[i]
+		if not l.get("ready", false):
+			print("| %s | 준비 중 | | | | | |" % Loc.t("loc." + String(l["id"])))
+			continue
+		var sw := []
+		for s2 in l["swords"]:
+			sw.append(Loc.t("sword." + String(s2)))
+		print("| %s | +%d (납품마다 +1, 최대 +%d) | +%d 검 %d자루 | %s | ×%.1f | ×%.1f | %s |" % [Loc.t("loc." + String(l["id"])), l["base_level"],
+			Balance.ORDER_MAX_LEVEL, l["goal"], l["goal_count"], ", ".join(sw), l["price_mul"], l["ember_mul"], str(l["perks"])])
 	print("")
-	print("| 도구 | 효과 | 기본 가격 | 해금 |")
+	print("| 영구 강화 | 최대 | 1단계 값 | 값 배율 | 열리는 곳 | 최대 단계 효과 |")
+	print("|---|---|---|---|---|---|")
+	for id in Balance.UPGRADE_IDS:
+		var u: Dictionary = Balance.UPGRADES[id]
+		var total := 0
+		for lv in range(int(u["max"])):
+			total += int(ceil(float(u["cost"]) * pow(float(u["growth"]), lv)))
+		print("| %s | %d | %d | ×%.2f | %s | %s (총 %d불씨) |" % [Loc.t("up." + id), u["max"], u["cost"], u["growth"],
+			Loc.t("loc." + String(Balance.LOCATIONS[int(u["loc"])]["id"])), Loc.t("up.%s.fx" % id, {"v": str(snappedf(float(u["step"]) * int(u["max"]), 0.01))}), total])
+	print("")
+	print("| 유물 | 효과 | 기본 가격 | 해금 |")
 	print("|---|---|---|---|")
 	for id in Balance.TOOL_IDS:
 		var t: Dictionary = Balance.TOOLS[id]
@@ -56,16 +57,14 @@ func _init() -> void:
 	for a in Balance.ACHIEVEMENTS:
 		var u2: String = a.get("unlock", "")
 		var ul := ""
-		if u2 == "endless":
-			ul = "무한 단조"
-		elif u2 != "":
+		if u2 != "":
 			ul = Loc.t("tool." + u2)
 		print("| %s | %s | %s |" % [Loc.t("ach." + String(a["id"])), Loc.t("ach.%s.desc" % a["id"]), ul])
 	print("")
 	print("예시: 흑요 대검 +10")
-	for h in [10, 45, 65, 82, 100]:
-		var o := ForgeRules.get_odds("obsidian", 10, h)
-		print("  열 %3d (%s): 대성공 %s 성공 %s 유지 %s 파괴 %s" % [h, ForgeRules.heat_zone_name(ForgeRules.heat_zone(h)),
+	for pw in [false, true]:
+		var o := ForgeRules.get_odds("obsidian", 10, {}, pw)
+		print("  %s: 대성공 %s 성공 %s 유지 %s 파괴 %s · 비용 %d금" % ["강타" if pw else "망치질",
 			ForgeRules.format_permille(o["great"]), ForgeRules.format_permille(o["success"]),
-			ForgeRules.format_permille(o["hold"]), ForgeRules.format_permille(o["break"])])
+			ForgeRules.format_permille(o["hold"]), ForgeRules.format_permille(o["break"]), ForgeRules.strike_cost("obsidian", 10, {}, pw)])
 	quit(0)

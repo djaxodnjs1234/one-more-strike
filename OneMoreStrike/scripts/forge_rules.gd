@@ -3,46 +3,18 @@
 ## 확률은 0.1% 단위 정수(PRECISION=1000)로 다룬다. 화면의 "12.5%"와 판정에 쓰는
 ## 정수 구간(0~999 중 125칸)이 정확히 같은 값이 되도록 하기 위함이다.
 ##
-## mods(보정값)는 장착한 도구·연속 기록에서 GameState.mods()가 만든다. 비어 있으면 보정 없음.
-##   break_mul, great_add, warm_success_add, hot_great_scale, cold_scale, success_add,
-##   strike_cost_mul, heat_gain_add, quench_add, scrap_mul, reward_mul, melt_discount, preforge_add
+## mods(보정값)는 유물·영구 강화·장소 혜택·피버·이벤트에서 GameState.mods()가 만든다. 비어 있으면 보정 없음.
+##   break_mul, power_break_mul, great_add(대성공 %p), great_mul(대성공 배율), great_gain, success_gain,
+##   reward_mul, combo_mul, strike_cost_mul
 class_name ForgeRules
 extends RefCounted
 
 const PRECISION := 1000
 
 
-static func heat_zone(heat: int) -> String:
-	if heat < Balance.HEAT_COLD_BELOW:
-		return "cold"
-	if heat >= Balance.HEAT_HOT_FROM:
-		return "hot"
-	return "warm"
-
-
-static func heat_zone_name(zone: String) -> String:
-	return Loc.t("zone." + zone)
-
-
-## 과열 구간 안에서의 진행도 0.0(열 65) ~ 1.0(열 100)
-static func hot_t(heat: int) -> float:
-	var span := float(Balance.HEAT_MAX - Balance.HEAT_HOT_FROM)
-	return clampf(float(heat - Balance.HEAT_HOT_FROM) / span, 0.0, 1.0)
-
-
-static func hot_great_bonus(heat: int, mods: Dictionary = {}) -> float:
-	return lerpf(Balance.HOT_GREAT_BONUS[0], Balance.HOT_GREAT_BONUS[1], hot_t(heat)) \
-		* float(mods.get("hot_great_scale", 1.0))
-
-
-static func hot_break_mul(heat: int) -> float:
-	return lerpf(Balance.HOT_BREAK_MUL[0], Balance.HOT_BREAK_MUL[1], hot_t(heat))
-
-
-## 보정 전 확률(% 단위 실수)을 계산한다.
-static func get_odds_percent(sword_id: String, level: int, heat: int, mods: Dictionary = {}) -> Dictionary:
+## 보정 전 확률(% 단위 실수)을 계산한다. power = 강타
+static func get_odds_percent(sword_id: String, level: int, mods: Dictionary = {}, power: bool = false) -> Dictionary:
 	var lv := clampi(level, 0, Balance.BASE_ODDS.size() - 1)
-	var ht := clampi(heat, 0, Balance.HEAT_MAX)
 	var row: Array = Balance.BASE_ODDS[lv]
 	var p := {
 		"great": float(row[0]), "success": float(row[1]),
@@ -52,42 +24,36 @@ static func get_odds_percent(sword_id: String, level: int, heat: int, mods: Dict
 		push_error("unknown sword: %s" % sword_id)
 		sword_id = Balance.SWORD_IDS[0]
 	var sw: Dictionary = Balance.SWORDS[sword_id]
-	# 1) 검 종류·도구의 파괴 배율. 늘어난 만큼은 유지→성공→대성공 순으로 가져오고, 줄어든 만큼은 유지로 간다.
-	_set_break(p, p["break"] * float(sw["break_mul"]) * float(mods.get("break_mul", 1.0)))
-	# 2) 열 보정
-	var success_add := float(mods.get("success_add", 0.0))
-	match heat_zone(ht):
-		"cold":
-			var scale := float(mods.get("cold_scale", 1.0))
-			var s_move: float = p["success"] * Balance.COLD_SUCCESS_TO_HOLD * scale
-			var g_move: float = p["great"] * (1.0 - Balance.COLD_GREAT_KEEP) * scale
-			p["success"] -= s_move
-			p["great"] -= g_move
-			p["hold"] += s_move + g_move
-		"warm":
-			success_add += float(mods.get("warm_success_add", 0.0))
-		"hot":
-			var bonus := _take(p, hot_great_bonus(ht, mods), ["success", "hold"])
-			p["great"] += bonus
-			_set_break(p, p["break"] * hot_break_mul(ht))
-	# 3) 도구: 대성공 +%p (성공→유지에서), 성공 +%p (유지에서)
-	var great_add := float(mods.get("great_add", 0.0))
-	if great_add > 0.0:
-		p["great"] += _take(p, great_add, ["success", "hold"])
-	if success_add > 0.0:
-		p["success"] += _take(p, success_add, ["hold"])
+	# 검 종류·유물·강타의 파괴 배율. 늘어난 만큼은 유지→성공→대성공 순으로 가져오고, 줄어든 만큼은 유지로 간다.
+	var mul := float(sw["break_mul"]) * float(mods.get("break_mul", 1.0))
+	if power:
+		mul *= float(mods.get("power_break_mul", Balance.POWER_BREAK_MUL))
+	_set_break(p, p["break"] * mul, power)
+	# 대성공 보정(영구 강화·장소·피버): 늘어난 만큼은 유지→성공 순으로 가져온다
+	var g_target: float = (float(p["great"]) + float(mods.get("great_add", 0.0))) * float(mods.get("great_mul", 1.0))
+	if g_target > p["great"]:
+		p["great"] += _take(p, g_target - p["great"], ["hold", "success"])
 	return p
 
 
+## 새 검 재료값 (주문 요구 단계가 높을수록 비싸다, 5금 단위)
+static func blank_cost(sword_id: String, order_level: int) -> int:
+	var base := float(Balance.SWORDS[sword_id]["blank_cost"])
+	var k := pow(Balance.BLANK_GROWTH, maxi(0, order_level - Balance.BLANK_FREE_LEVEL))
+	return maxi(int(base), int(round(base * k / 5.0)) * 5)
+
+
 ## 다음 타격의 확률(0.1% 단위 정수, 합계 항상 1000). 화면 표시와 판정이 모두 이 값을 쓴다.
-static func get_odds(sword_id: String, level: int, heat: int, mods: Dictionary = {}) -> Dictionary:
-	return to_permille(get_odds_percent(sword_id, level, heat, mods))
+static func get_odds(sword_id: String, level: int, mods: Dictionary = {}, power: bool = false) -> Dictionary:
+	return to_permille(get_odds_percent(sword_id, level, mods, power))
 
 
-static func _set_break(p: Dictionary, target: float) -> void:
+static func _set_break(p: Dictionary, target: float, proportional: bool = false) -> void:
 	target = clampf(target, 0.0, Balance.BREAK_CAP)
 	var delta: float = target - p["break"]
-	if delta > 0.0:
+	if delta > 0.0 and proportional:
+		p["break"] += _take_even(p, delta, ["great", "success", "hold"])
+	elif delta > 0.0:
 		p["break"] += _take(p, delta, ["hold", "success", "great"])
 	elif delta < 0.0:
 		p["break"] += delta
@@ -103,6 +69,20 @@ static func _take(p: Dictionary, amount: float, keys: Array) -> float:
 		if remaining <= 0.0:
 			break
 	return amount - remaining
+
+
+## 여러 결과에서 지금 크기에 비례해 고르게 가져온다
+static func _take_even(p: Dictionary, amount: float, keys: Array) -> float:
+	var total := 0.0
+	for k in keys:
+		total += float(p[k])
+	if total <= 0.0:
+		return 0.0
+	var t := minf(amount, total)
+	var keep := (total - t) / total
+	for k in keys:
+		p[k] = float(p[k]) * keep
+	return t
 
 
 ## % 실수 → 0.1% 정수. 최대 잉여 방식으로 합계를 정확히 1000에 맞춘다.
@@ -168,39 +148,45 @@ static func outcome_range(odds: Dictionary, outcome: String) -> Vector2i:
 	return Vector2i(0, 0)
 
 
-static func strike_cost(sword_id: String, level: int, mods: Dictionary = {}) -> int:
+## 성공·대성공으로 오르는 단계 (유물·강타 반영)
+static func level_gain(outcome: String, mods: Dictionary = {}, power: bool = false) -> int:
+	var g := 0
+	match outcome:
+		"great":
+			g = int(mods.get("great_gain", Balance.OUTCOME_LEVEL_GAIN["great"]))
+		"success":
+			g = int(mods.get("success_gain", Balance.OUTCOME_LEVEL_GAIN["success"]))
+	if power:
+		g *= Balance.POWER_GAIN_MUL
+	return g
+
+
+static func level_after(level: int, outcome: String, mods: Dictionary = {}, power: bool = false) -> int:
+	return mini(Balance.MAX_LEVEL, level + level_gain(outcome, mods, power))
+
+
+static func strike_cost(sword_id: String, level: int, mods: Dictionary = {}, power: bool = false) -> int:
 	var sw: Dictionary = Balance.SWORDS[sword_id]
-	var base := int(sw["strike_base"]) + level * int(sw["strike_step"])
+	var base := float(int(sw["strike_base"]) + level * int(sw["strike_step"]))
 	var mul := float(mods.get("strike_cost_mul", 1.0))
+	if power:
+		mul *= Balance.POWER_COST_MUL
 	if is_equal_approx(mul, 1.0):
-		return base
+		return int(base)
 	return maxi(1, int(round(base * mul)))
 
 
-static func heat_gain(sword_id: String, mods: Dictionary = {}) -> int:
-	return maxi(1, int(Balance.SWORDS[sword_id]["heat_gain"]) + int(mods.get("heat_gain_add", 0)))
-
-
-static func heat_after_strike(sword_id: String, heat: int, mods: Dictionary = {}) -> int:
-	return mini(Balance.HEAT_MAX, heat + heat_gain(sword_id, mods))
-
-
-static func quench_drop(mods: Dictionary = {}) -> int:
-	return Balance.QUENCH_DROP + int(mods.get("quench_add", 0))
-
-
-static func heat_after_quench(heat: int, mods: Dictionary = {}) -> int:
-	return maxi(0, heat - quench_drop(mods))
-
-
-static func level_after(level: int, outcome: String) -> int:
-	return mini(Balance.MAX_LEVEL, level + int(Balance.OUTCOME_LEVEL_GAIN[outcome]))
-
-
-static func scrap_from_break(sword_id: String, level: int, mods: Dictionary = {}) -> int:
-	var sw: Dictionary = Balance.SWORDS[sword_id]
-	var base := int(sw["scrap_base"]) + int(floor(level * float(sw["scrap_per_level"])))
-	return int(floor(base * float(mods.get("scrap_mul", 1.0))))
+## 판정 전 망치질 횟수: 위험할수록 한 번 더 두드리며 뜸을 들인다
+static func suspense_taps(odds: Dictionary, power: bool = false) -> int:
+	var b := int(odds.get("break", 0))
+	var n := Balance.TAPS_BASE
+	if b >= Balance.TAPS_RISKY_BREAK:
+		n += 1
+	if b >= Balance.TAPS_DANGER_BREAK:
+		n += 1
+	if power:
+		n += 1
+	return n
 
 
 ## 주문의 요구 단계 기본 보상 (의뢰 생성용)
@@ -211,51 +197,47 @@ static func base_reward(sword_id: String, min_level: int, boss: bool = false) ->
 	return maxi(10, int(round(r / 10.0)) * 10)
 
 
-## 납품 보상: 기본 보상 × (1+초과 보너스)^(초과 단계) × reward_mul
-static func reward_for(order: Dictionary, level: int, mods: Dictionary = {}) -> int:
+## 콤보 보너스 배율: 1 + min(콤보, 최대) × 10% (연쇄 불꽃이면 ×2)
+static func combo_mul(combo: int, mods: Dictionary = {}) -> float:
+	var c := mini(maxi(combo, 0), Balance.COMBO_MAX)
+	return 1.0 + c * Balance.COMBO_STEP * float(mods.get("combo_mul", 1.0))
+
+
+## 납품 보상: 기본 보상 × (1+초과 보너스)^(초과 단계) × reward_mul × 콤보
+static func reward_for(order: Dictionary, level: int, mods: Dictionary = {}, combo: int = 0) -> int:
 	var need: int = order["min_level"]
 	if level < need:
 		return 0
 	var r := float(order["reward"]) * pow(1.0 + Balance.OVER_LEVEL_BONUS, level - need)
-	return int(round(r * float(mods.get("reward_mul", 1.0))))
+	return int(round(r * float(mods.get("reward_mul", 1.0)) * combo_mul(combo, mods)))
 
 
-static func objective_bonus(order: Dictionary, mods: Dictionary = {}) -> int:
-	return int(round(float(order["reward"]) * Balance.OBJECTIVE_BONUS * float(mods.get("objective_mul", 1.0))))
+static func objective_bonus(order: Dictionary, _mods: Dictionary = {}) -> int:
+	return int(round(float(order["reward"]) * Balance.OBJECTIVE_BONUS))
 
 
-static func melt_cost(sword_id: String, mods: Dictionary = {}) -> int:
-	return maxi(1, int(Balance.SWORDS[sword_id]["melt_cost"]) - int(mods.get("melt_discount", 0)))
-
-
-static func max_preforge(mods: Dictionary = {}) -> int:
-	return Balance.MAX_PREFORGE + int(mods.get("preforge_add", 0))
-
-
-static func preforge_scrap_cost(sword_id: String, levels: int, mods: Dictionary = {}) -> int:
-	return levels * melt_cost(sword_id, mods)
-
-
-## 파괴 없이(유지로 친다) +0에서 목표 단계까지 가는 기대 타격 수. 적온·무보정 기준.
+## 파괴 없이(유지로 친다) +0에서 목표 단계까지 가는 기대 타격 수. 일반 타격·무보정 기준.
 static func expected_strikes(sword_id: String, target: int) -> float:
 	var e := {}
 	for l in range(target + 2, -1, -1):
 		if l >= target:
 			e[l] = 0.0
 			continue
-		var o := get_odds(sword_id, l, 45)
+		var o := get_odds(sword_id, l)
 		var pg: float = o["great"] / 1000.0
 		var ps: float = o["success"] / 1000.0
 		e[l] = (1.0 + pg * e[l + 2] + ps * e[l + 1]) / maxf(0.01, pg + ps)
 	return e[0]
 
 
-static func grade_for(gold: int) -> Dictionary:
-	for g in Balance.GRADES:
-		if gold >= int(g["min_gold"]):
-			return g
-	return Balance.GRADES.back()
-
-
 static func format_permille(v: int) -> String:
 	return "%d.%d%%" % [v / 10, v % 10]
+
+
+## 소수점 없는 짧은 % (화면을 간결하게): 12.5% → "13%", 0.4% → "<1%", 0 → "0%"
+static func format_short(v: int) -> String:
+	if v <= 0:
+		return "0%"
+	if v < 10:
+		return "<1%"
+	return "%d%%" % int(round(v / 10.0))

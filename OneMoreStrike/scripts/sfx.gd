@@ -4,8 +4,10 @@
 extends Node
 
 const NAMES := [
-	"strike", "hold", "break", "guard", "quench", "coin", "new_blank",
-	"ui_move", "ui_select", "ui_back", "warn", "fanfare", "chapter", "ending", "fail",
+	"strike", "hold", "break", "guard", "coin", "new_blank",
+	"tap_1", "tap_2", "tap_3", "tap_4", "power_windup", "power_slam", "jackpot", "relic",
+	"coin_flip", "gamble_win", "gamble_lose", "revive",
+	"ui_move", "ui_select", "ui_back", "warn", "fanfare", "arrive", "rebirth", "fever", "fail",
 	"achievement", "shop", "buy", "event",
 ]
 const POOL_SIZE := 12

@@ -1,5 +1,22 @@
 # 변경 기록 (Changelog)
 
+## v1.3.0 — 2026-12-08
+
+**Windows 버전이 나왔고, 게임 구조를 새로 짰습니다.** 설치 방법은 [README](README.md#-내려받기)를 보세요.
+
+- **Windows 10 / 11 (64비트)** 지원 — 압축을 풀고 exe 하나만 실행
+- **끝없는 주문**: 장·엔딩 대신 주문이 계속 이어지고, 납품할 때마다 요구 단계 +1. 5번째마다 큰 의뢰
+- **환생 · 불씨 · 영구 강화 10종**: 일시 정지 메뉴에서 언제든 환생. 이번 삶에 번 금화가 불씨가 됩니다. 파산하면 자동 환생(불씨 70%)
+- **대장간 이동**: 마을(+17 검 4자루) → 항구(+19 검 3자루) → 왕성(+20 검 3자루 = 전설). 옮길 때마다 불씨 배율·혜택·도착 선물. 화산·빙하·천공·신의 대장간은 준비 중
+- **강타**(단계 ×2 · 파괴 ×2, 강타 대성공 = 대박!!), **콤보**(연속 성공마다 보상 +10%), **피버 타임**(20타마다 3타 공짜 · 대성공 2배 · 파괴 −25%)
+- 장터 도구 → **유물 16종**(부활, 전쟁 북, 복권 등 발동형 효과)
+- **도박 이벤트 4종**: 주사위 내기 · 운명의 동전 · 수상한 상자 · 떠돌이 대장장이
+- 도전과제 33개, 보너스 목표 7종으로 개편
+- 새 효과음: 강타 · 대박 · 피버 · 환생 · 도착 · 도박 · 유물 · 부활 (모두 C장조)
+- 빠진 것: 열·담금질, 고철·받침쇠, 캠페인 엔딩·등급, 무한 단조 (환생 구조로 대체)
+
+**Now on Windows, with a new structure.** Endless orders, Rebirth with Embers and 10 permanent upgrades, three forges to climb (Village → Harbor → Royal) toward a +20 legendary blade, Power strikes, combos, Fever Time, 16 relics and 4 gamble events. Heat/quenching, scrap, the campaign ending and Endless Forge were removed.
+
 ## v1.1.0 — 2026-11-21
 
 **한 판이 길고 풍성해졌습니다.** 설치 방법은 [README](README.md#-설치하기-macos)를 보세요.

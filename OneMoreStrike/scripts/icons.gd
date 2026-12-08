@@ -3,20 +3,20 @@ class_name Icons
 extends RefCounted
 
 const TOOL_ICON := {
-	"precise_hammer": "hammer", "heavy_anvil": "anvil", "master_tongs": "tongs", "bellows": "bellows",
-	"frost_stone": "frost", "merchant_scale": "scale", "apron": "apron", "scrap_magnet": "magnet",
-	"spirit_bucket": "bucket", "slow_coals": "coals", "lucky_horseshoe": "horseshoe", "chain_flame": "flame",
-	"ward_charm": "charm", "gambler_die": "die", "honor_badge": "badge", "crucible": "crucible",
+	"heavy_anvil": "anvil", "merchant_scale": "scale", "twin_anvil": "twin", "glass_hammer": "glass_hammer",
+	"phoenix_feather": "feather", "war_drum": "drum", "lucky_horseshoe": "horseshoe", "midas_touch": "midas",
+	"gambler_coin": "coin", "first_blow": "hammer", "chain_flame": "flame", "amplifier_rune": "rune",
+	"ward_charm": "charm", "cursed_scabbard": "scabbard", "lottery_ticket": "ticket", "insurance": "scroll",
 }
 const TOOL_COLOR := {
-	"precise_hammer": Color(0.95, 0.78, 0.4), "heavy_anvil": Color(0.7, 0.74, 0.8),
-	"master_tongs": Color(0.9, 0.62, 0.35), "bellows": Color(1.0, 0.5, 0.25),
-	"frost_stone": Color(0.55, 0.8, 1.0), "merchant_scale": Color(1.0, 0.85, 0.4),
-	"apron": Color(0.75, 0.5, 0.32), "scrap_magnet": Color(0.95, 0.4, 0.4),
-	"spirit_bucket": Color(0.4, 0.75, 1.0), "slow_coals": Color(0.95, 0.45, 0.2),
-	"lucky_horseshoe": Color(0.6, 0.95, 0.6), "chain_flame": Color(1.0, 0.62, 0.2),
-	"ward_charm": Color(0.55, 0.88, 1.0), "gambler_die": Color(0.95, 0.95, 0.95),
-	"honor_badge": Color(1.0, 0.82, 0.3), "crucible": Color(1.0, 0.55, 0.3),
+	"heavy_anvil": Color(0.7, 0.74, 0.8), "merchant_scale": Color(1.0, 0.85, 0.4),
+	"twin_anvil": Color(1.0, 0.78, 0.35), "glass_hammer": Color(0.6, 0.92, 1.0),
+	"phoenix_feather": Color(1.0, 0.5, 0.22), "war_drum": Color(0.9, 0.45, 0.35),
+	"lucky_horseshoe": Color(0.6, 0.95, 0.6), "midas_touch": Color(1.0, 0.82, 0.25),
+	"gambler_coin": Color(0.95, 0.75, 0.3), "first_blow": Color(0.95, 0.78, 0.4),
+	"chain_flame": Color(1.0, 0.62, 0.2), "amplifier_rune": Color(0.75, 0.55, 1.0),
+	"ward_charm": Color(0.55, 0.88, 1.0), "cursed_scabbard": Color(0.7, 0.35, 0.85),
+	"lottery_ticket": Color(0.95, 0.95, 0.6), "insurance": Color(0.85, 0.85, 0.75),
 }
 
 
@@ -201,6 +201,61 @@ static func glyph(ci: CanvasItem, kind: String, c: Vector2, s: float, col: Color
 			ci.draw_colored_polygon(PackedVector2Array([c + Vector2(-s * 0.85, -s * 0.25), c + Vector2(-s * 0.45, -s * 0.75),
 				c + Vector2(s * 0.45, -s * 0.75), c + Vector2(s * 0.85, -s * 0.25), c + Vector2(0, s * 0.9)]), col)
 			ci.draw_line(c + Vector2(-s * 0.85, -s * 0.25), c + Vector2(s * 0.85, -s * 0.25), Color(1, 1, 1, 0.5 * col.a), w * 0.6, true)
+		"twin":
+			for dx in [-0.45, 0.45]:
+				var cc := c + Vector2(s * dx, s * 0.1)
+				ci.draw_colored_polygon(PackedVector2Array([cc + Vector2(-s * 0.5, -s * 0.25), cc + Vector2(s * 0.45, -s * 0.25),
+					cc + Vector2(s * 0.3, s * 0.05), cc + Vector2(-s * 0.3, s * 0.05)]), col)
+				ci.draw_rect(Rect2(cc + Vector2(-s * 0.12, 0), Vector2(s * 0.24, s * 0.5)), col)
+			_star(ci, c + Vector2(0, -s * 0.7), s * 0.3, col)
+		"glass_hammer":
+			ci.draw_line(c + Vector2(-s * 0.7, s * 0.8), c + Vector2(s * 0.25, -s * 0.15), col, w * 1.2, true)
+			var gh := PackedVector2Array([c + Vector2(-s * 0.05, -s * 0.85), c + Vector2(s * 0.85, -s * 0.05),
+				c + Vector2(s * 0.5, s * 0.3), c + Vector2(-s * 0.4, -s * 0.5)])
+			var gho := gh.duplicate()
+			gho.append(gh[0])
+			ci.draw_colored_polygon(gh, Color(col.r, col.g, col.b, col.a * 0.35))
+			ci.draw_polyline(gho, col, w, true)
+			ci.draw_line(c + Vector2(s * 0.1, -s * 0.55), c + Vector2(s * 0.35, -s * 0.1), Color(1, 1, 1, col.a), w * 0.6, true)
+		"feather":
+			ci.draw_colored_polygon(PackedVector2Array([c + Vector2(s * 0.7, -s * 0.9), c + Vector2(s * 0.35, s * 0.2),
+				c + Vector2(-s * 0.55, s * 0.75), c + Vector2(-s * 0.2, -s * 0.15)]), col)
+			ci.draw_line(c + Vector2(s * 0.6, -s * 0.75), c + Vector2(-s * 0.8, s * 0.95), Color(col.r * 0.6, col.g * 0.4, col.b * 0.3, col.a), w * 0.7, true)
+		"drum":
+			ci.draw_rect(Rect2(c + Vector2(-s * 0.75, -s * 0.35), Vector2(s * 1.5, s * 0.95)), col)
+			ci.draw_arc(c + Vector2(0, -s * 0.35), s * 0.75, PI, TAU, 14, col.lightened(0.3), w, true)
+			for k in range(3):
+				var xx := -0.5 + k * 0.5
+				ci.draw_line(c + Vector2(s * xx, -s * 0.3), c + Vector2(s * (xx + 0.25), s * 0.55), Color(0.1, 0.07, 0.05, col.a), w * 0.6, true)
+			ci.draw_line(c + Vector2(s * 0.2, -s * 0.6), c + Vector2(s * 0.9, -s * 1.0), col, w, true)
+		"midas":
+			ci.draw_rect(Rect2(c + Vector2(-s * 0.45, -s * 0.2), Vector2(s * 0.9, s * 0.95)), col)
+			for k in range(4):
+				ci.draw_rect(Rect2(c + Vector2(-s * 0.45 + k * s * 0.23, -s * 0.85), Vector2(s * 0.18, s * 0.7)), col)
+			ci.draw_rect(Rect2(c + Vector2(-s * 0.8, -s * 0.15), Vector2(s * 0.38, s * 0.22)), col)
+		"rune":
+			ci.draw_colored_polygon(PackedVector2Array([c + Vector2(0, -s), c + Vector2(s * 0.8, 0), c + Vector2(0, s), c + Vector2(-s * 0.8, 0)]), col)
+			var dk := Color(0.1, 0.06, 0.12, col.a)
+			ci.draw_line(c + Vector2(0, -s * 0.55), c + Vector2(0, s * 0.55), dk, w, true)
+			ci.draw_line(c + Vector2(0, -s * 0.1), c + Vector2(s * 0.35, -s * 0.4), dk, w, true)
+			ci.draw_line(c + Vector2(0, s * 0.15), c + Vector2(-s * 0.35, -s * 0.15), dk, w, true)
+		"scabbard":
+			ci.draw_colored_polygon(PackedVector2Array([c + Vector2(-s * 0.2, -s * 0.9), c + Vector2(s * 0.2, -s * 0.9),
+				c + Vector2(s * 0.25, s * 0.6), c + Vector2(0, s), c + Vector2(-s * 0.25, s * 0.6)]), col)
+			ci.draw_rect(Rect2(c + Vector2(-s * 0.45, -s * 0.95), Vector2(s * 0.9, s * 0.18)), col.lightened(0.2))
+			ci.draw_circle(c + Vector2(0, s * 0.1), s * 0.16, Color(0.15, 0.9, 0.4, col.a))
+		"ticket":
+			ci.draw_rect(Rect2(c - Vector2(s * 0.9, s * 0.55), Vector2(s * 1.8, s * 1.1)), col)
+			ci.draw_line(c + Vector2(s * 0.35, -s * 0.5), c + Vector2(s * 0.35, s * 0.5), Color(0.1, 0.08, 0.05, col.a), w * 0.5, true)
+			_star(ci, c + Vector2(-s * 0.25, 0), s * 0.38, Color(0.75, 0.3, 0.15, col.a))
+		"scroll":
+			ci.draw_rect(Rect2(c - Vector2(s * 0.6, s * 0.75), Vector2(s * 1.2, s * 1.5)), col)
+			for k in range(3):
+				ci.draw_line(c + Vector2(-s * 0.4, -s * 0.35 + k * s * 0.3), c + Vector2(s * 0.4, -s * 0.35 + k * s * 0.3), Color(0.2, 0.18, 0.15, col.a), w * 0.6, true)
+			ci.draw_circle(c + Vector2(s * 0.3, s * 0.5), s * 0.22, Color(0.85, 0.2, 0.15, col.a))
+		"bolt":
+			ci.draw_colored_polygon(PackedVector2Array([c + Vector2(s * 0.2, -s), c + Vector2(-s * 0.55, s * 0.15),
+				c + Vector2(-s * 0.05, s * 0.15), c + Vector2(-s * 0.25, s), c + Vector2(s * 0.6, -s * 0.2), c + Vector2(s * 0.05, -s * 0.2)]), col)
 		_:
 			_star(ci, c, s, col)
 

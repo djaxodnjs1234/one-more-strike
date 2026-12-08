@@ -9,7 +9,7 @@ const ALL_DEVICES := -1
 const ACTIONS := {
 	"confirm": {"keys": [KEY_SPACE, KEY_ENTER, KEY_KP_ENTER], "buttons": [JOY_BUTTON_A]},
 	"back": {"keys": [KEY_ESCAPE, KEY_BACKSPACE], "buttons": [JOY_BUTTON_B]},
-	"quench": {"keys": [KEY_Q], "buttons": [JOY_BUTTON_X]},
+	"power": {"keys": [KEY_Q], "buttons": [JOY_BUTTON_X]},
 	"deliver": {"keys": [KEY_E], "buttons": [JOY_BUTTON_Y]},
 	"pause": {"keys": [KEY_P], "buttons": [JOY_BUTTON_START]},
 	"nav_left": {"keys": [KEY_LEFT, KEY_A], "buttons": [JOY_BUTTON_DPAD_LEFT], "axis": [JOY_AXIS_LEFT_X, -1.0]},

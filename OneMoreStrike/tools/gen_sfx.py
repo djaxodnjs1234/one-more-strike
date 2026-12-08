@@ -16,7 +16,7 @@
   · 유지: 3도가 없는 열린 5도(C-G) — 기쁘지도 슬프지도 않은 중립
   · 파괴: 관계조 A단조 하행(E-C-A) + 파편은 A단조 5음 음계에서만 고른다
   · 납품: IV-V-I 정격 종지(선율 A-B-C, 이끎음 B가 C로 해결)
-  · 장 완료: I-vi-IV-V-I / 엔딩: I-IV-V-I 위로 G-A-B-C 상행
+  · 새 대장간 도착: I-vi-IV-V-I / 환생: I-IV-V-I 위로 G-A-B-C 상행 / 피버: C장조 빠른 상행 아르페지오 + 금관
   · 파산: A단조 하행 / 도전과제: C장조 아르페지오 / 장터 종: E-C(장3도) / 이벤트: Am(add9) / 경고: E4→C4
   · 현(플럭) 소리는 올패스 분수 지연으로 조율해 높은 음에서도 음정 오차가 없다(측정 ±2센트 이내)
 """
@@ -358,14 +358,67 @@ def main():
     bell(s, 0.3, hz("E5"), 0.25, decay=3.0)
     write("guard", s, 0.85, hall)
 
-    # 7) 담금질: 김 빠지는 소리 + 기포 (음높이가 없는 소리)
+    # 7) 톡톡 망치질 (판정 전 뜸 들이기): 도-미-솔-도 순으로 한 음씩 올라간다
+    for i, nn in enumerate(("C5", "E5", "G5", "C6")):
+        s = buf(0.45)
+        anvil_ting(s, 0, 0.5, ring=1.6)
+        bell(s, 0.004, hz(nn), 0.55, decay=9.0, bright=0.35)
+        write("tap_%d" % (i + 1), s, 0.5 + 0.05 * i, small_room)
+
+    # 7-1) 강타 준비: 휘익 올라가는 바람 + 낮은 솔(G2) 울림 (긴장)
+    s = buf(0.75)
+    noise(s, 0, 0.7, 0.6, 0.0, sweep=(0.02, 0.45), hp=0.85, attack=0.5)
+    brass(s, 0.05, hz("G2"), 0.6, 0.25, attack=0.4, release=0.15, decay=0.2, harmonics=6)
+    write("power_windup", s, 0.6)
+
+    # 7-2) 강타 내려치기: 무거운 모루 + 낮은 도(C2) 쿵
+    s = buf(1.0)
+    anvil_ting(s, 0, 1.2, ring=0.8)
+    sine(s, 0, hz("C2"), 0.9, 7.0, freq_end=hz("C2") * 0.8)
+    noise(s, 0, 0.12, 0.6, 18, lp=0.2)
+    write("power_slam", s, 0.85, small_room)
+
+    # 7-3) 대박(강타 대성공): C장조 금관 + 빠른 상행 종소리 + 동전 비
+    s = buf(2.4)
+    for nn in ("C4", "E4", "G4", "C5"):
+        brass(s, 0.0, hz(nn), 1.4, 0.16, attack=0.03, release=0.8, decay=0.7)
+    for i, nn in enumerate(("C6", "E6", "G6", "C7", "E7", "G7")):
+        bell(s, i * 0.05, hz(nn), 0.55, decay=3.5)
+    for _ in range(18):
+        bell(s, 0.3 + rng.random() * 1.0, hz(rng.choice(["E7", "G7", "C8"])), 0.12, decay=12.0, bright=0.6)
+    write("jackpot", s, 0.85, hall)
+
+    # 7-4) 유물 발동: 솔-레-솔 (G5 D6 G6) 짧은 마법 종
+    s = buf(0.9)
+    for i, nn in enumerate(("G5", "D6", "G6")):
+        bell(s, i * 0.055, hz(nn), 0.45, decay=5.0, bright=0.5)
+    write("relic", s, 0.55, small_room)
+
+    # 7-5) 부활: 상행 C5 E5 G5 C6 + 바람
+    s = buf(1.6)
+    noise(s, 0, 0.6, 0.35, 3.0, sweep=(0.03, 0.4), hp=0.85, attack=0.3)
+    for i, nn in enumerate(("C5", "E5", "G5", "C6")):
+        bell(s, 0.15 + i * 0.09, hz(nn), 0.55, decay=3.0)
+    brass(s, 0.4, hz("C4"), 1.0, 0.15, attack=0.05, release=0.6, decay=0.8)
+    write("revive", s, 0.8, hall)
+
+    # 7-6) 도박: 동전 돌기(미·도 번갈아 빠르게) / 승리(상행 화음) / 패배(A단조 하행)
+    s = buf(1.2)
+    for i in range(14):
+        t0 = i * 0.07 + i * i * 0.0015
+        pluck(s, t0, hz("E6" if i % 2 == 0 else "C6"), 0.35, decay=22.0, bright=0.4)
+    write("coin_flip", s, 0.45, small_room)
+    s = buf(1.6)
+    for i, nn in enumerate(("C5", "E5", "G5", "C6")):
+        pluck(s, i * 0.06, hz(nn), 0.45, decay=4.0)
+    bell(s, 0.24, hz("E6"), 0.6, decay=2.4)
+    for i, nn in enumerate(("E6", "G6", "C7")):
+        bell(s, 0.3 + i * 0.05, hz(nn), 0.25, decay=10.0, bright=0.6)
+    write("gamble_win", s, 0.75, hall)
     s = buf(1.4)
-    noise(s, 0, 1.4, 0.9, 2.3, lp=0.55, hp=0.97, attack=0.03)
-    for _ in range(14):
-        t0 = 0.05 + rng.random() * 0.9
-        f = 300 + rng.random() * 500
-        sine(s, t0, f, 0.08, 45, freq_end=f * 1.7)
-    write("quench", s, 0.58)
+    for i, nn in enumerate(("E4", "C4", "A3")):
+        pluck(s, i * 0.2, hz(nn), 0.5, decay=3.0, bright=0.25)
+    write("gamble_lose", s, 0.6, small_room)
 
     # 8) 금화: C장조 3화음 음만 쓰는 짤랑
     s = buf(1.0)
@@ -409,7 +462,7 @@ def main():
     sparkle(s, 0.6, 0.6, 6, ["C7", "E7", "G7"], amp=0.07)
     write("fanfare", s, 0.78, hall)
 
-    # 12) 장 완료: I - vi - IV - V - I (선율 G4 A4 C5 D5 E5)
+    # 12) 새 대장간 도착: I - vi - IV - V - I (선율 G4 A4 C5 D5 E5)
     s = buf(4.0)
     chords = [("C3", "E4", "G4", "C4"), ("A2", "A3", "C4", "E4"), ("F2", "F3", "A3", "C4"), ("G2", "G3", "B3", "D4"), ("C3", "C4", "E4", "G4")]
     melody = ["G4", "A4", "C5", "D5", "E5"]
@@ -420,9 +473,9 @@ def main():
             brass(s, t0, hz(nn), dur, 0.16, attack=0.04, release=0.15 if i < 4 else 1.0, decay=0.7)
         bell(s, t0, hz(melody[i]), 0.6 if i < 4 else 0.85, decay=2.5 if i < 4 else 1.2)
     sparkle(s, 1.8, 1.0, 10, ["C7", "E7", "G7", "D7"], amp=0.06)
-    write("chapter", s, 0.8, hall)
+    write("arrive", s, 0.8, hall)
 
-    # 13) 엔딩: I - IV - V - I 위로 G5 A5 B5 C6 상행
+    # 13) 환생: I - IV - V - I 위로 G5 A5 B5 C6 상행
     s = buf(5.5)
     chords = [("C3", "C4", "E4", "G4"), ("F2", "F3", "A3", "C4"), ("G2", "G3", "B3", "D4"), ("C3", "C4", "E4", "G4", "C5")]
     melody = ["G5", "A5", "B5", "C6"]
@@ -435,7 +488,17 @@ def main():
             pluck(s, t0 + j * 0.04, hz(m + 12), 0.12, decay=3.0)
         bell(s, t0, hz(melody[i]), 0.55 if i < 3 else 0.85, decay=2.2 if i < 3 else 0.9)
     sparkle(s, 2.0, 1.6, 16, ["C7", "E7", "G7", "C8"], amp=0.05)
-    write("ending", s, 0.82, hall)
+    write("rebirth", s, 0.82, hall)
+
+    # 13-1) 피버: 휘익 바람 + C장조 두 옥타브 빠른 상행(C5→C7) + C 장3화음 금관 + 반짝임
+    s = buf(1.9)
+    noise(s, 0.0, 0.45, 0.22, 1.6, sweep=(0.02, 0.6), hp=0.85, attack=0.3)
+    for i, nn in enumerate(("C5", "E5", "G5", "C6", "E6", "G6", "C7")):
+        bell(s, 0.05 + i * 0.045, hz(nn), 0.42 + 0.03 * i, decay=4.0, bright=0.6)
+    for nn in ("C4", "E4", "G4", "C5"):
+        brass(s, 0.3, hz(nn), 0.9, 0.16, attack=0.03, release=0.6, decay=0.8)
+    sparkle(s, 0.4, 0.8, 12, ["C7", "E7", "G7"], amp=0.06)
+    write("fever", s, 0.85, hall)
 
     # 14) 파산: A단조 하행 A4 G4 E4 C4 A3
     s = buf(2.8)

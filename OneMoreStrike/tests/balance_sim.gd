@@ -1,107 +1,199 @@
-## 밸런스 시뮬레이터: 플레이 성향 4가지로 캠페인을 수천 판 돌려 승률·타격 수·예상 플레이 시간·금화 분포를 본다.
-## 실행: godot --headless --path . -s res://tests/balance_sim.gd   (판 수: -- --runs=2000)
+## 밸런스 시뮬레이터 (v1.3 환생 루프).
+## 가상의 플레이어가 처음부터 여러 번의 삶을 돌며 환생 → 영구 강화 → 장소 이동을 한다.
+## 첫 환생·항구·왕성·전설까지 걸리는 (예상) 시간과 삶 수, 삶마다 받는 불씨를 본다.
+## 실행: godot --headless --path . -s res://tests/balance_sim.gd -- --players=200 [--hours=10] [--policy=balanced]
 extends SceneTree
 
 # 예상 시간 추정용(초): 사람이 확률을 보고 고민하는 시간까지 포함한 행동당 평균 시간
-const T_STRIKE := 3.2
-const T_QUENCH := 1.3
-const T_BLANK := 5.0
-const T_SELECT := 14.0
-const T_DONE := 6.0
-const T_SHOP := 16.0
-const T_EVENT := 9.0
-const T_CHAPTER := 10.0
+const T_STRIKE := 3.4          # 망치질 연출(약 1.5초) + 고민
+const T_FEVER_STRIKE := 1.6    # 피버 중엔 빠르게 친다 (연출 1.6배속 + 고민 없음)
+const T_SELECT := 10.0
+const T_DONE := 4.0
+const T_SHOP := 12.0
+const T_EVENT := 7.0
+const T_REBIRTH := 25.0        # 환생 확인 + 영구 강화 고르기
 
-const DEFENSIVE := ["heavy_anvil", "master_tongs", "slow_coals", "apron", "merchant_scale", "spirit_bucket",
-	"precise_hammer", "frost_stone", "scrap_magnet", "bellows", "ward_charm", "lucky_horseshoe", "chain_flame",
-	"honor_badge", "crucible", "gambler_die"]
+## 장터에서 사는 순서 (앞쪽일수록 먼저)
+const PRIORITY := ["heavy_anvil", "phoenix_feather", "war_drum", "ward_charm", "first_blow", "twin_anvil", "merchant_scale",
+	"lucky_horseshoe", "chain_flame", "insurance", "amplifier_rune", "midas_touch", "gambler_coin", "lottery_ticket",
+	"glass_hammer", "cursed_scabbard"]
+## 영구 강화를 고를 때의 가중치 (값 × 비용이 가장 작은 것부터 산다)
+const UP_WEIGHT := {"steady_hand": 1.0, "patron": 1.0, "harvest": 1.1, "savings": 1.4, "keen_eye": 1.2,
+	"fever_heat": 1.5, "power_master": 1.0, "preheat": 1.2, "relic_pouch": 0.9, "instinct": 2.5}
 
-var runs := 2000
-var base_tools := false
+var players := 200
+var max_hours := 10.0
+var policy := "balanced"
+var verbose := false
+var no_shop := false
+var no_power := false
 
 
 func _init() -> void:
 	for a in OS.get_cmdline_user_args():
-		if String(a).begins_with("--runs="):
-			runs = int(String(a).split("=")[1])
-		if String(a) == "--base-tools":
-			base_tools = true
-	print("도구 풀: %s" % ("기본 도구만 (첫 판)" if base_tools else "전체 해금 (숙련자)"))
-	for policy in (["careful", "balanced", "greedy"] if base_tools else ["careful", "balanced", "greedy", "reckless"]):
-		_run(policy)
-	if not base_tools:
-		_endless()
+		var s := String(a)
+		if s.begins_with("--players="):
+			players = int(s.split("=")[1])
+		elif s.begins_with("--hours="):
+			max_hours = float(s.split("=")[1])
+		elif s.begins_with("--policy="):
+			policy = s.split("=")[1]
+		elif s == "--verbose":
+			verbose = true
+		elif s == "--no-shop":
+			no_shop = true
+		elif s == "--no-power":
+			no_power = true
+	print("플레이어 %d명 · 성향 %s · 최대 %.0f시간" % [players, policy, max_hours])
+	_meta_run()
 	quit(0)
 
 
-func _run(policy: String) -> void:
-	var wins := 0
-	var fail_at := {}
-	var grades := {"S": 0, "A": 0, "B": 0, "C": 0}
-	var win_times: Array = []
-	var all_times: Array = []
-	var win_golds: Array = []
-	var win_strikes := 0
-	var stars_sum := 0
-	var obj_stats := {}
-	var tools_sum := 0
-	for i in range(runs):
+func _meta_run() -> void:
+	var t_first: Array = []         # 첫 환생까지 (분)
+	var ember_first: Array = []     # 첫 환생 불씨
+	var t_loc := {1: [], 2: []}     # 항구·왕성 도착까지 (분)
+	var lives_loc := {1: [], 2: []}
+	var t_legend: Array = []
+	var life_min := {0: [], 1: [], 2: []}      # 장소별 삶 길이 (분)
+	var life_emb := {0: [], 1: [], 2: []}      # 장소별 삶 한 번의 불씨
+	var life_orders := {0: [], 1: [], 2: []}
+	var life_best := {0: [], 1: [], 2: []}
+	var bankrupt_lives := 0
+	var all_lives := 0
+	var fevers := 0
+	var strikes := 0
+	var up_at_harbor: Array = []
+	for p in range(players):
 		var gs := GameState.new()
-		gs.new_game(777000 + i, "campaign", [] if base_tools else Balance.TOOL_IDS.duplicate())
+		gs.new_game(555000 + p)
 		var t := 0.0
+		var life_t := 0.0
+		var peak := 0
 		var loop := 0
-		while not gs.finished and not gs.bankrupt and loop < 40000:
+		var reached := {}
+		while t < max_hours * 3600.0 and loop < 2000000:
 			loop += 1
-			t += _step(gs, policy, obj_stats)
-		all_times.append(t)
-		stars_sum += gs.stars
-		tools_sum += gs.tools.size()
-		if gs.finished:
-			wins += 1
-			win_times.append(t)
-			win_golds.append(gs.gold)
-			win_strikes += int(gs.stats["strikes"])
-			grades[gs.grade()["grade"]] += 1
-		else:
-			var k := gs.order_number + 1
-			fail_at[k] = int(fail_at.get(k, 0)) + 1
-	var n := float(runs)
-	print("── %s (%d판) ──" % [policy, runs])
-	print("  승률 %.1f%%   실패한 주문 번호 분포 %s" % [wins / n * 100.0, str(fail_at)])
-	all_times.sort()
-	print("  한 판 예상 시간(실패 포함) 중앙값 %.1f분" % [all_times[runs / 2] / 60.0])
-	print("  평균 별 %.1f개 · 평균 도구 %.1f개" % [stars_sum / n, tools_sum / n])
-	if wins > 0:
-		win_times.sort()
-		win_golds.sort()
-		print("  이긴 판: 평균 타격 %.0f, 예상 시간 중앙값 %.1f분 (10%%~90%%: %.1f~%.1f분)" % [
-			float(win_strikes) / wins, win_times[wins / 2] / 60.0, win_times[wins / 10] / 60.0, win_times[wins * 9 / 10] / 60.0])
-		print("  이긴 판 금화 분위 25/50/75/90%%: %d / %d / %d / %d   등급 %s" % [
-			win_golds[wins / 4], win_golds[wins / 2], win_golds[wins * 3 / 4], win_golds[wins * 9 / 10], str(grades)])
-	var line := "  보너스 목표 달성률:"
-	for k in obj_stats:
-		var v: Vector2i = obj_stats[k]
-		line += " %s %.0f%%(%d)" % [k, 100.0 * v.x / maxi(1, v.y), v.y]
-	print(line)
+			if gs.phase == "rebirth":
+				_buy_upgrades(gs)
+				gs.begin_life()
+				t += T_REBIRTH
+				life_t = 0.0
+				peak = 0
+				continue
+			var dt := _step(gs)
+			t += dt
+			life_t += dt
+			peak = maxi(peak, gs.gold)
+			if int(gs.meta.get("legend", 0)) == 1 and not reached.has("legend"):
+				reached["legend"] = true
+				t_legend.append(t / 60.0)
+			if _want_rebirth(gs, peak):
+				var li := gs.location_index()
+				var r := gs.rebirth(gs.bankrupt)
+				if not r["ok"]:
+					continue
+				all_lives += 1
+				if r["forced"]:
+					bankrupt_lives += 1
+				var got := int(r["earned"]) + int(r["bonus"])
+				life_min[li].append(life_t / 60.0)
+				life_emb[li].append(int(r["earned"]))
+				life_orders[li].append(int(r["deliveries"]))
+				life_best[li].append(int(r["best_level"]))
+				fevers += int(gs.stats.get("fevers", 0))
+				strikes += int(gs.stats.get("strikes", 0))
+				if int(gs.meta["rebirths"]) == 1:
+					t_first.append(t / 60.0)
+					ember_first.append(got)
+				if r["moved"]:
+					var to := int(r["to"])
+					t_loc[to].append(t / 60.0)
+					lives_loc[to].append(int(gs.meta["rebirths"]))
+					if to == 1:
+						up_at_harbor.append(_up_summary(gs))
+					if verbose:
+						print("  #%d → %s  %.0f분 · %d번째 환생 · 불씨 합 %d · %s" % [p, Campaign.location(to)["id"], t / 60.0, gs.meta["rebirths"], gs.meta["total_embers"], _up_summary(gs)])
+			if reached.has("legend"):
+				break
+	print("")
+	print("── 첫 환생 ──")
+	print("  시간(분) %s" % _q(t_first))
+	print("  받은 불씨 %s" % _q(ember_first))
+	for li in [1, 2]:
+		var name: String = Campaign.location(li)["id"]
+		print("── %s 도착 (%d/%d명) ──" % [name, t_loc[li].size(), players])
+		if not t_loc[li].is_empty():
+			print("  시간(분) %s" % _q(t_loc[li]))
+			print("  환생 횟수 %s" % _q(lives_loc[li]))
+	print("── 전설(+20 @왕성) (%d/%d명) ──" % [t_legend.size(), players])
+	if not t_legend.is_empty():
+		print("  시간(분) %s" % _q(t_legend))
+	for li in [0, 1, 2]:
+		if life_min[li].is_empty():
+			continue
+		print("── 삶 한 번 @%s (%d번) ──" % [Campaign.location(li)["id"], life_min[li].size()])
+		print("  길이(분) %s" % _q(life_min[li]))
+		print("  불씨 %s" % _q(life_emb[li]))
+		print("  납품 %s · 최고 단계 %s" % [_q(life_orders[li]), _q(life_best[li])])
+	print("── 기타 ──")
+	print("  파산으로 끝난 삶 %.0f%% · 삶당 피버 %.1f번 · 피버 간격 %.0f타" % [
+		100.0 * bankrupt_lives / maxi(1, all_lives), float(fevers) / maxi(1, all_lives), float(strikes) / maxi(1, fevers)])
+	if not up_at_harbor.is_empty():
+		print("  항구 도착 때 강화 예: %s" % up_at_harbor[up_at_harbor.size() / 2])
 
 
-func _endless() -> void:
-	var orders: Array = []
-	for i in range(runs / 4):
-		var gs := GameState.new()
-		gs.new_game(888000 + i, "endless", Balance.TOOL_IDS.duplicate())
-		var loop := 0
-		while not gs.bankrupt and loop < 60000 and gs.order_number < 80:
-			loop += 1
-			_step(gs, "balanced", {})
-		orders.append(gs.order_number)
-	orders.sort()
-	print("── 무한 단조 (균형형, %d판) ── 납품 주문 수 25/50/75/90%%: %d / %d / %d / %d" % [
-		orders.size(), orders[orders.size() / 4], orders[orders.size() / 2], orders[orders.size() * 3 / 4], orders[orders.size() * 9 / 10]])
+func _q(a: Array) -> String:
+	if a.is_empty():
+		return "-"
+	var s := a.duplicate()
+	s.sort()
+	var n := s.size()
+	var f := func(v) -> String: return ("%.0f" % v) if (v is float) else str(v)
+	return "10%%:%s  25%%:%s  중앙:%s  75%%:%s  90%%:%s" % [f.call(s[n / 10]), f.call(s[n / 4]), f.call(s[n / 2]), f.call(s[n * 3 / 4]), f.call(s[n * 9 / 10])]
+
+
+func _up_summary(gs: GameState) -> String:
+	var parts: PackedStringArray = []
+	for id in Balance.UPGRADE_IDS:
+		var lv := gs.upgrade_level(id)
+		if lv > 0:
+			parts.append("%s%d" % [id.substr(0, 5), lv])
+	return " ".join(parts)
+
+
+## 영구 강화: (비용 × 가중치)가 가장 작은 것부터 살 수 있을 때까지
+func _buy_upgrades(gs: GameState) -> void:
+	for guard in range(100):
+		var best := ""
+		var best_v := INF
+		for id in Balance.UPGRADE_IDS:
+			if gs.upgrade_block(id) != "":
+				continue
+			var v := float(gs.upgrade_cost(id)) * float(UP_WEIGHT[id]) * (1.0 + 0.08 * gs.upgrade_level(id))
+			if v < best_v:
+				best_v = v
+				best = id
+		if best == "":
+			return
+		gs.buy_upgrade(best)
+
+
+## 환생할까: 파산 · 다음 장소로 갈 수 있음 · 힘들어짐(금화가 최고치의 절반 아래로, 6주문 이후)
+func _want_rebirth(gs: GameState, peak: int) -> bool:
+	if gs.bankrupt:
+		return true
+	if gs.phase != "select":
+		return false
+	if gs.can_move():
+		return true
+	if gs.rebirth_block() != "":
+		return false
+	return gs.order_number >= 6 and gs.gold < peak * 0.5
 
 
 ## 한 행동을 하고 걸린 시간(초)을 돌려준다
-func _step(gs: GameState, policy: String, obj_stats: Dictionary) -> float:
+func _step(gs: GameState) -> float:
 	match gs.phase:
 		"select":
 			var pick := 0
@@ -116,70 +208,72 @@ func _step(gs: GameState, policy: String, obj_stats: Dictionary) -> float:
 			gs.accept_offer(pick)
 			return T_SELECT
 		"blank":
-			var use_guard := policy != "reckless" and int(gs.order["min_level"]) >= 9 \
-				and gs.scrap >= Balance.GUARD_SCRAP_COST + 4
-			if _has_obj(gs, "no_scrap") and policy == "careful":
-				use_guard = false
-			var pf := gs.max_affordable_preforge(use_guard)
-			if _has_obj(gs, "no_scrap") and policy == "careful" and gs.can_start_sword(0, false):
-				pf = 0
-			if not gs.can_start_sword(pf, use_guard):
-				use_guard = false
-				pf = gs.max_affordable_preforge(false)
-			gs.start_sword(pf, use_guard)
-			return T_BLANK
+			gs.start_sword()
+			if not gs.has_sword():
+				gs._update_bankrupt()
+			return 0.0
 		"forge":
-			if gs.can_deliver() and _should_deliver(gs, policy):
-				var objs: Array = gs.order.get("objectives", [])
-				var res := gs.deliver()
-				for r in res["objectives"]:
-					var k: String = r["obj"]["type"]
-					var v: Vector2i = obj_stats.get(k, Vector2i.ZERO)
-					obj_stats[k] = v + Vector2i(1 if r["ok"] else 0, 1)
-				return T_STRIKE
-			var zone := ForgeRules.heat_zone(gs.heat)
-			var risky: bool = gs.next_odds()["break"] > 0
-			if policy != "reckless" and zone == "hot" and risky and gs.can_quench():
-				gs.quench()
-				return T_QUENCH
-			if policy == "reckless" and gs.heat >= 95 and risky and gs.can_quench():
-				gs.quench()
-				return T_QUENCH
-			if zone == "cold" and policy != "reckless" and not risky:
-				pass
-			if gs.can_strike():
-				gs.strike()
+			var fever := gs.in_fever()
+			var dt := T_FEVER_STRIKE if fever else T_STRIKE
+			if gs.can_deliver() and _should_deliver(gs):
+				gs.deliver()
+				return dt
+			var pw := _use_power(gs)
+			if gs.can_strike(pw):
+				gs.strike(pw)
+			elif gs.can_strike(false):
+				gs.strike(false)
 			elif gs.can_deliver():
 				gs.deliver()
 			else:
 				gs._update_bankrupt()
-			return T_STRIKE
+			if not gs.has_sword() and gs.phase == "blank":
+				gs.start_sword()
+				if not gs.has_sword():
+					gs._update_bankrupt()
+			return dt
 		"done":
 			gs.advance_from_done()
 			return T_DONE
-		"chapter":
-			gs.advance_from_chapter()
-			return T_CHAPTER
 		"event":
+			var id: String = gs.event["id"]
 			var opt := 0
-			if gs.event_option_block(0) != "":
-				opt = 1
-			elif gs.event["id"] in ["wandering_smith", "apprentice"] and policy == "reckless":
-				opt = 1
+			match id:
+				"dice":
+					opt = 1 if policy == "careful" or gs.gold < int(gs.event["bet"]) * 3 else 0
+				"fate_coin":
+					opt = 1 if policy in ["greedy"] else 0
+				"mystery_chest", "wandering_smith":
+					opt = 0 if gs.gold - int(gs.event["cost"]) >= _keep_gold(gs) else 1
+			if gs.event_option_block(opt) != "":
+				opt = 1 - opt
 			gs.choose_event(opt)
 			return T_EVENT
 		"shop":
-			if policy != "reckless":
-				var budget := gs.gold - _keep_gold(gs, policy)
-				for id in DEFENSIVE:
-					if id in gs.shop["tools"] and gs.buy_tool_block(id) == "" and gs.tool_price(id) <= budget:
-						gs.buy_tool(id)
-						budget = gs.gold - _keep_gold(gs, policy)
-				if gs.scrap < 6 and gs.scrap_bundle_block() == "" and int(gs.shop["scrap_price"]) <= budget and policy != "careful":
-					gs.buy_scrap_bundle()
+			var budget := gs.gold - _keep_gold(gs)
+			if no_shop:
+				budget = -1
+			for id in PRIORITY:
+				if id in gs.shop["tools"] and gs.buy_tool_block(id) == "" and gs.tool_price(id) <= budget:
+					gs.buy_tool(id)
+					budget = gs.gold - _keep_gold(gs)
 			gs.leave_shop()
 			return T_SHOP
 	return 0.0
+
+
+## 강타: 파괴 확률이 감당할 만할 때만 (피버 중엔 더 과감하게)
+func _use_power(gs: GameState) -> bool:
+	if no_power or _has_obj(gs, "no_power"):
+		return false
+	var need: int = _target(gs) - gs.level
+	if need <= 1 and not _has_obj(gs, "power_great"):
+		return false
+	var brk: int = gs.next_odds(true)["break"]
+	var lim := {"careful": 0, "balanced": 120, "greedy": 250}.get(policy, 120) as int
+	if gs.in_fever():
+		lim += 80
+	return brk <= lim
 
 
 func _has_obj(gs: GameState, t: String) -> bool:
@@ -189,24 +283,31 @@ func _has_obj(gs: GameState, t: String) -> bool:
 	return false
 
 
-## 장터에서 남겨 둘 금화: 다음 주문을 감당할 만큼
-func _keep_gold(gs: GameState, policy: String) -> int:
-	var base := 180 + 160 * gs.chapter_index
-	if policy == "careful":
-		base = int(base * 1.6)
-	return base
+## 장소 목표에 가까우면 그 단계까지 올려 본다 (금화 여유가 있을 때)
+func _target(gs: GameState) -> int:
+	var need := int(gs.order["min_level"])
+	var goal := gs.location_goal()
+	var goal_open := not gs.goal_done()
+	if goal_open and goal - need <= 3 and gs.gold > gs.strike_cost() * 25:
+		return goal
+	return need
+
+
+func _keep_gold(gs: GameState) -> int:
+	return 120 + 22 * Campaign.order_level(gs) + 120 * gs.location_index()
 
 
 func _bold_threshold(gs: GameState) -> int:
-	return [250, 700, 1600][clampi(gs.chapter_index, 0, 2)] if gs.mode == "campaign" else 1500
+	return 250 + 70 * Campaign.order_level(gs) * (1 + gs.location_index())
 
 
-func _should_deliver(gs: GameState, policy: String) -> bool:
-	var over: int = gs.level - int(gs.order["min_level"])
-	var brk: int = gs.next_odds()["break"]
+func _should_deliver(gs: GameState) -> bool:
 	if not gs.can_strike():
 		return true
-	# 보너스 목표 '목표보다 +n'이 있으면 그만큼은 올린다 (조심형 제외)
+	if gs.level < _target(gs):
+		return false
+	var over: int = gs.level - int(gs.order["min_level"])
+	var brk: int = gs.next_odds()["break"]
 	var need_over := 0
 	for o in gs.order.get("objectives", []):
 		if o["type"] == "over":
@@ -218,6 +319,4 @@ func _should_deliver(gs: GameState, policy: String) -> bool:
 			return over >= maxi(1, need_over) or brk > 150
 		"greedy":
 			return over >= 2 or brk > 280
-		_:
-			return over >= 3 or gs.level >= Balance.MAX_LEVEL
 	return true
