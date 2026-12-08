@@ -2,12 +2,6 @@
 class_name Icons
 extends RefCounted
 
-const TOOL_ICON := {
-	"heavy_anvil": "anvil", "merchant_scale": "scale", "twin_anvil": "twin", "glass_hammer": "glass_hammer",
-	"phoenix_feather": "feather", "war_drum": "drum", "lucky_horseshoe": "horseshoe", "midas_touch": "midas",
-	"gambler_coin": "coin", "first_blow": "hammer", "chain_flame": "flame", "amplifier_rune": "rune",
-	"ward_charm": "charm", "cursed_scabbard": "scabbard", "lottery_ticket": "ticket", "insurance": "scroll",
-}
 const TOOL_COLOR := {
 	"heavy_anvil": Color(0.7, 0.74, 0.8), "merchant_scale": Color(1.0, 0.85, 0.4),
 	"twin_anvil": Color(1.0, 0.78, 0.35), "glass_hammer": Color(0.6, 0.92, 1.0),
@@ -24,14 +18,30 @@ static func tool_color(id: String) -> Color:
 	return TOOL_COLOR.get(id, Color(0.9, 0.85, 0.8))
 
 
-## 도구 아이콘: 원형 배지 안에 그림
+static var _tex := {}
+
+
+static func _load(path: String) -> Texture2D:
+	if not _tex.has(path):
+		_tex[path] = load(path) if ResourceLoader.exists(path) else null
+	return _tex[path]
+
+
+## 유물 아이콘: 나무 고리 배지 안에 그림 (그림: assets/relics, tools/gen_relic_icons.gd로 만듦)
 static func tool(ci: CanvasItem, id: String, c: Vector2, r: float, alpha: float = 1.0, badge: bool = true) -> void:
-	var col := tool_color(id)
-	col.a = alpha
+	var tex := _load("res://assets/relics/%s.png" % id)
+	var s := r * 2.3
 	if badge:
-		ci.draw_circle(c, r, Color(0.13, 0.1, 0.08, alpha))
-		ci.draw_arc(c, r, 0, TAU, 32, Color(col.r, col.g, col.b, 0.85 * alpha), maxf(1.5, r * 0.09), true)
-	glyph(ci, TOOL_ICON.get(id, "star"), c, r * 0.62, col)
+		var col := tool_color(id)
+		ci.draw_circle(c, r, Color(0.1, 0.075, 0.06, alpha))
+		ci.draw_circle(c, r * 0.86, Color(col.r * 0.22, col.g * 0.18, col.b * 0.16, alpha))
+		var ring := _load("res://assets/ui/minimap_ring_brown.png")
+		if ring:
+			var rr := r * 1.12
+			ci.draw_texture_rect(ring, Rect2(c - Vector2(rr, rr), Vector2(rr, rr) * 2.0), false, Color(0.9, 0.76, 0.62, alpha))
+		s = r * 1.75
+	if tex:
+		ci.draw_texture_rect(tex, Rect2(c - Vector2(s, s) * 0.5, Vector2(s, s)), false, Color(1, 1, 1, alpha))
 
 
 ## 도전과제 메달

@@ -39,8 +39,6 @@ static func tool_price(gs: GameState, tool_id: String) -> int:
 	return int(round(float(Balance.TOOLS[tool_id]["price"]) * price_mul(gs) / 10.0)) * 10
 
 
-static func mystery_price(gs: GameState) -> int:
-	return int(round(Balance.SHOP_MYSTERY_PRICE * price_mul(gs) / 10.0)) * 10
 
 
 # ─── 의뢰 후보 ───────────────────────────────────────────────
@@ -161,3 +159,37 @@ static func pick_event(gs: GameState) -> Dictionary:
 			ev["cost"] = e["cost"][sc]
 			ev["levels"] = e["levels"]
 	return ev
+
+
+## 유물 효과 한 줄 (숫자는 Balance에서 계산)
+static func tool_short(id: String) -> String:
+	var t: Dictionary = Balance.TOOLS[id]
+	var a := {}
+	match id:
+		"heavy_anvil": a = {"v": _pct(1.0 - float(t["break_mul"]))}
+		"merchant_scale": a = {"v": _pct(float(t["reward_mul"]) - 1.0)}
+		"twin_anvil": a = {"v": int(t["great_gain"])}
+		"glass_hammer": a = {"v": int(t["success_gain"]), "m": _xn(t["break_mul"])}
+		"phoenix_feather": a = {"v": _pct(t["revive_chance"]), "d": int(t["revive_drop"])}
+		"war_drum": a = {"n": int(t["streak_shield"])}
+		"lucky_horseshoe": a = {"v": _pct(t["hold_to_success"])}
+		"midas_touch": a = {"v": _pct(t["great_gold"])}
+		"gambler_coin": a = {"w": _xn(t["coin_win"]), "l": _xn(t["coin_lose"])}
+		"first_blow": a = {"n": int(t["first_safe"])}
+		"chain_flame": a = {"m": _xn(t["combo_mul"])}
+		"amplifier_rune": a = {"a": _xn(Balance.POWER_BREAK_MUL), "b": _xn(t["power_break_mul"])}
+		"ward_charm": a = {"n": int(t["free_guard"])}
+		"cursed_scabbard": a = {"v": _pct(float(t["reward_mul"]) - 1.0), "b": _pct(float(t["break_mul"]) - 1.0)}
+		"lottery_ticket": a = {"v": _pct(t["lottery_chance"]), "m": _xn(t["lottery_mul"])}
+		"insurance": a = {"v": _pct(t["refund"])}
+	return Loc.t("tool.%s.short" % id, a)
+
+
+static func _pct(v: float) -> int:
+	return int(round(v * 100.0))
+
+
+static func _xn(v: float) -> String:
+	if is_equal_approx(v, round(v)):
+		return str(int(round(v)))
+	return String.num(v, 2)

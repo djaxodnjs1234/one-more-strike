@@ -5,7 +5,7 @@
 class_name Balance
 extends RefCounted
 
-const VERSION := "1.3.0"
+const VERSION := "1.4.0"
 
 # ─── 기본 경제 ────────────────────────────────────────────────
 const START_GOLD := 200
@@ -58,6 +58,10 @@ const COMBO_MAX := 5
 const TAPS_BASE := 2
 const TAPS_RISKY_BREAK := 150         # 파괴 15% 이상이면 +1번
 const TAPS_DANGER_BREAK := 350        # 파괴 35% 이상이면 +1번 더
+# 처음 하는 사람이 따라올 수 있게: 첫 삶에서는 망치질 연출을 아주 느리게 시작해
+# INTRO_SLOW_STRIKES번 칠 때까지 점점 보통 속도(1.0)로 빨라진다. 설정의 '빠른 연출'을 켜면 생략.
+const INTRO_SLOW_SPEED := 0.4         # 맨 처음 망치질 속도 (1.0 = 보통)
+const INTRO_SLOW_STRIKES := 60        # 이만큼 치면 보통 속도
 
 # ─── 검 3종 ──────────────────────────────────────────────────
 const SWORD_IDS := ["iron", "rapier", "obsidian"]
@@ -192,29 +196,28 @@ const TOOL_IDS := [
 	"chain_flame", "amplifier_rune", "ward_charm", "cursed_scabbard", "lottery_ticket", "insurance",
 ]
 const TOOLS := {
-	"heavy_anvil": {"price": 220, "break_mul": 0.75, "unlock": ""},                 # 파괴 확률 ×0.75
-	"merchant_scale": {"price": 200, "reward_mul": 1.2, "unlock": ""},              # 납품 보상 +20%
-	"twin_anvil": {"price": 200, "great_gain": 3, "unlock": ""},                    # 대성공 +3단계
-	"glass_hammer": {"price": 160, "success_gain": 2, "break_mul": 2.0, "unlock": ""},  # 성공 +2단계, 파괴 ×2
-	"phoenix_feather": {"price": 240, "revive_chance": 0.5, "revive_drop": 2, "unlock": ""},  # 파괴 시 50%로 −2단계로 부활
-	"war_drum": {"price": 180, "streak_shield": 3, "unlock": ""},                   # 3연속 성공 뒤 다음 파괴를 유지로
-	"lucky_horseshoe": {"price": 160, "hold_to_success": 0.3, "unlock": ""},        # 유지가 30%로 성공으로
-	"midas_touch": {"price": 150, "great_gold": 0.15, "unlock": ""},                # 대성공마다 기본 보상의 15% 금화
-	"gambler_coin": {"price": 120, "coin_win": 2.0, "coin_lose": 0.5, "unlock": ""},    # 납품 보상 ×2 또는 ×0.5
-	"first_blow": {"price": 140, "first_safe": 1, "unlock": ""},                    # 새 검의 첫 타격은 성공 이상
-	"chain_flame": {"price": 180, "combo_mul": 2.0, "unlock": "streak10"},          # 콤보 보너스 2배
-	"amplifier_rune": {"price": 200, "power_break_mul": 1.4, "unlock": "power_great"},  # 강타 파괴 ×2 → ×1.4
-	"ward_charm": {"price": 260, "free_guard": 1, "unlock": "first_break"},         # 주문마다 파괴 1회 막기
-	"cursed_scabbard": {"price": 150, "reward_mul": 1.6, "break_mul": 1.3, "unlock": "break_high"},  # 보상 +60%, 파괴 ×1.3
-	"lottery_ticket": {"price": 100, "lottery_chance": 0.1, "lottery_mul": 5.0, "unlock": "stars10"},  # 납품 때 10%로 보상 ×5
-	"insurance": {"price": 140, "refund": 0.5, "unlock": "bankrupt"},               # 검이 부서지면 쓴 금화의 50% 환급
+	"heavy_anvil": {"price": 250, "break_mul": 0.75, "unlock": ""},                 # 파괴 확률 ×0.75
+	"merchant_scale": {"price": 230, "reward_mul": 1.25, "unlock": ""},             # 납품 보상 +25%
+	"twin_anvil": {"price": 230, "great_gain": 3, "unlock": ""},                    # 대성공 +3단계 (보통 +2)
+	"glass_hammer": {"price": 180, "success_gain": 2, "break_mul": 2.0, "unlock": ""},  # 성공 +2단계, 파괴 ×2
+	"phoenix_feather": {"price": 280, "revive_chance": 0.5, "revive_drop": 2, "unlock": ""},  # 파괴 시 50%로 −2단계로 부활
+	"war_drum": {"price": 210, "streak_shield": 3, "unlock": ""},                   # 3연속 성공 뒤 다음 파괴를 유지로
+	"lucky_horseshoe": {"price": 180, "hold_to_success": 0.35, "unlock": ""},       # 유지가 35%로 성공으로
+	"midas_touch": {"price": 170, "great_gold": 0.25, "unlock": ""},                # 대성공마다 기본 보상의 25% 금화
+	"gambler_coin": {"price": 140, "coin_win": 2.0, "coin_lose": 0.5, "unlock": ""},    # 납품 보상 ×2 또는 ×0.5
+	"first_blow": {"price": 160, "first_safe": 2, "unlock": ""},                    # 새 검의 처음 2타는 성공 이상
+	"chain_flame": {"price": 210, "combo_mul": 2.0, "unlock": "streak10"},          # 콤보 보너스 2배
+	"amplifier_rune": {"price": 230, "power_break_mul": 1.3, "unlock": "power_great"},  # 강타 파괴 ×2 → ×1.3
+	"ward_charm": {"price": 300, "free_guard": 1, "unlock": "first_break"},         # 주문마다 파괴 1회 막기
+	"cursed_scabbard": {"price": 170, "reward_mul": 1.8, "break_mul": 1.3, "unlock": "break_high"},  # 보상 +80%, 파괴 ×1.3
+	"lottery_ticket": {"price": 110, "lottery_chance": 0.15, "lottery_mul": 5.0, "unlock": "stars10"},  # 납품 때 15%로 보상 ×5
+	"insurance": {"price": 160, "refund": 0.6, "unlock": "bankrupt"},               # 검이 부서지면 쓴 금화의 60% 환급
 }
 
 # ─── 장터 (주문 사이마다 열림) ───────────────────────────────────
 const SHOP_TOOL_COUNT := 3
 const SHOP_REROLL_BASE := 20          # 다시 진열 비용 (× 장소 가격 배율), 할 때마다 +REROLL_STEP
 const SHOP_REROLL_STEP := 15
-const SHOP_MYSTERY_PRICE := 110       # 수상한 꾸러미: 무작위 유물 1개 (× 장소 가격 배율), 장터마다 1번
 const TOOL_SELL_RATE := 0.5           # 유물을 바꿀 때 기존 유물은 산 값의 절반으로 되판다
 const SHOP_MIN_RESERVE := 40          # 장터에서 써도 남겨야 하는 금화 (다음 검 재료비)
 

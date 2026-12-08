@@ -32,6 +32,7 @@
 - The odds on screen are **exactly the numbers used for each roll**.
 - Orders **never end** and keep getting harder. When it gets tough, **Rebirth**: turn the gold you earned into Embers and buy **permanent upgrades**.
 - Move from the **Village → Harbor → Royal Forge** and go for a **+20 legendary blade**.
+- Your first order **lights up one button at a time**, and the hammer starts out **slow**.
 - Fully playable with a **gamepad** (Xbox · PlayStation · Switch Pro), **mouse** or **keyboard**, in **English / 한국어**.
 
 <table>
@@ -51,15 +52,15 @@ Get the file for your computer from the [**Releases page**](../../releases/lates
 
 | File | Size | For |
 |---|---|---|
-| `OneMoreStrike-Windows-v1.3.0.zip` | ~48 MB | **Windows** 10 / 11 (64-bit) |
-| `OneMoreStrike-macOS-v1.3.0.dmg` | ~77 MB | **Mac** — recommended, drag to Applications |
-| `OneMoreStrike-macOS-v1.3.0.zip` | ~69 MB | Mac — unzip and run |
+| `OneMoreStrike-Windows-v1.4.0.zip` | ~46 MB | **Windows** 10 / 11 (64-bit) |
+| `OneMoreStrike-macOS-v1.4.0.dmg` | ~74 MB | **Mac** — recommended, drag to Applications |
+| `OneMoreStrike-macOS-v1.4.0.zip` | ~66 MB | Mac — unzip and run |
 
 The Mac app is universal: macOS 11+ on Apple Silicon, macOS 10.13+ on Intel.
 
 ## 🪟 Install (Windows)
 
-1. Right-click **`OneMoreStrike-Windows-v1.3.0.zip`** ▸ **Extract All**.
+1. Right-click **`OneMoreStrike-Windows-v1.4.0.zip`** ▸ **Extract All**.
 2. Open the `OneMoreStrike` folder and double-click **`OneMoreStrike.exe`**.
 3. If a blue **"Windows protected your PC"** box appears, click **More info** ▸ **Run anyway**. It shows up because this indie build isn't code-signed.
 
@@ -69,7 +70,7 @@ To uninstall, delete the folder. Saves live in `%APPDATA%\OneMoreStrike`.
 
 <p align="center"><img src="docs/images/en/install-dmg.svg" alt="Drag the game icon to the Applications folder" width="760"></p>
 
-1. Open **`OneMoreStrike-macOS-v1.3.0.dmg`** and drag the game onto **Applications**.
+1. Open **`OneMoreStrike-macOS-v1.4.0.dmg`** and drag the game onto **Applications**.
 2. Launch **One More Strike** from Launchpad or Finder ▸ Applications.
 3. The build isn't notarized by Apple, so allow it **once**:
    - **macOS 15+**: try to open it, click **Done**, then go to **System Settings ▸ Privacy & Security** and click **Open Anyway**.
@@ -96,7 +97,8 @@ Saves live in `~/Library/Application Support/OneMoreStrike/`.
 - **Combo**: each success in a row adds +10% to the reward (max +50%).
 - **Fever**: every 20 strikes, the next 3 are **free**, with **2×** Great chance and **−25%** Break chance.
 - **One more?** Every level above the target adds **+30%** (compounding). Compare that with the break chance on the right.
-- **Events & Market**: dice bets, coin flips, mystery chests and a wandering smith between orders; after each delivery, buy from **16 relics** (4 slots).
+- **Events & Market**: dice bets, coin flips, mystery chests and a wandering smith between orders; after each delivery, buy from **16 relics** (4 slots). Each relic shows its effect as **one line of numbers** and pops up when it triggers.
+- **Goals**: what the next forge needs, what you get there, and what Embers buy — on one screen. It opens once after your first delivery, and any time from **Pause ▸ Goals**.
 - **Rebirth** any time from the pause menu. Gold, relics and orders reset; the gold you earned becomes **Embers** for **10 permanent upgrades**. Go bankrupt and you're reborn automatically with 70% of the Embers.
 
 | Forge | To move on | Perks |
@@ -111,6 +113,9 @@ Blade counts carry over between Rebirths. Volcano, Glacier, Sky and Divine Forge
   <tr>
     <td width="50%"><img src="docs/images/en/09-market.jpg" alt="Market"></td>
     <td width="50%"><img src="docs/images/en/10-fever.jpg" alt="Fever Time"></td>
+  </tr>
+  <tr>
+    <td colspan="2"><img src="docs/images/en/21-goals.jpg" alt="Goals screen"></td>
   </tr>
 </table>
 
@@ -144,5 +149,7 @@ Holding a button only strikes once. Pressing during an animation skips ahead.
 ## 🙏 Credits
 
 - Design, code, vector art and synthesized sound effects: made from scratch for this project.
+- Wooden frames: [Kenney](https://kenney.nl) "UI Pack - Adventure" (CC0)
+- Relic icons by Lorc, Delapouite, Willdabeast and Caro Asercion from [game-icons.net](https://game-icons.net) ([CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)) — color, outlines and shadows added.
 - Engine: [Godot Engine](https://godotengine.org) 4.7 (MIT) · Fonts: Noto Sans KR, Black Han Sans (SIL OFL 1.1) — [notices](OneMoreStrike/THIRD_PARTY_NOTICES.md), full engine notices in [`GODOT_COPYRIGHT.txt`](OneMoreStrike/GODOT_COPYRIGHT.txt) (also in each download's `Licenses` folder).
 - Inspired by the enhancement-game genre and ForgeTax (GraveYardDev). This is an **independent work** with no affiliation, and uses no names, screens, art, sound, text, numbers or code from other games.

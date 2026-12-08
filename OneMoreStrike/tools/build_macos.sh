@@ -54,7 +54,7 @@ echo "▶ 라이선스 고지 동봉 (앱 안 Contents/Resources/Licenses)"
 "$GODOT" --headless --path "$ROOT" -s res://tools/gen_license_notice.gd >/dev/null 2>&1 || true
 LIC="$RES/Licenses"
 mkdir -p "$LIC"
-cp "$ROOT/THIRD_PARTY_NOTICES.md" "$ROOT/GODOT_COPYRIGHT.txt" "$ROOT/fonts/OFL-NotoSansKR.txt" "$ROOT/fonts/OFL-BlackHanSans.txt" "$LIC/"
+cp "$ROOT/THIRD_PARTY_NOTICES.md" "$ROOT/GODOT_COPYRIGHT.txt" "$ROOT/fonts/OFL-NotoSansKR.txt" "$ROOT/fonts/OFL-BlackHanSans.txt" "$ROOT/assets/ui/Kenney-License.txt" "$LIC/"
 
 echo "▶ 서명"
 if [ -n "${DEVELOPER_ID:-}" ]; then

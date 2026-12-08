@@ -151,6 +151,15 @@ func order_sword_id() -> String:
 	return String(order.get("sword", "iron"))
 
 
+## 망치질 연출 속도 배율: 첫 삶의 처음에는 아주 느리게 시작해 점점 보통(1.0)으로
+func intro_anim_mul() -> float:
+	if int(meta.get("rebirths", 0)) > 0 or int(meta.get("location", 0)) > 0:
+		return 1.0
+	var k := clampf(float(stats.get("strikes", 0)) / float(Balance.INTRO_SLOW_STRIKES), 0.0, 1.0)
+	k = k * k * (3.0 - 2.0 * k)
+	return lerpf(Balance.INTRO_SLOW_SPEED, 1.0, k)
+
+
 ## 맨 처음 삶의 첫 주문 (도움말을 띄운다)
 func is_tutorial() -> bool:
 	return int(meta.get("rebirths", 0)) == 0 and int(meta.get("location", 0)) == 0 and order_number == 0
@@ -354,8 +363,8 @@ func strike(power: bool = false, forced_roll: int = -1) -> Dictionary:
 		stats["power_strikes"] += 1
 		order_stats["power_strikes"] += 1
 	var eff := outcome
-	# 첫 망치: 새 검의 첫 타격은 성공 이상
-	if blade_strikes == 0 and has_tool("first_blow") and eff in ["hold", "break"]:
+	# 첫 망치: 새 검의 처음 몇 타는 성공 이상
+	if has_tool("first_blow") and blade_strikes < int(Balance.TOOLS["first_blow"]["first_safe"]) and eff in ["hold", "break"]:
 		eff = "success"
 		procs.append("first_blow")
 	blade_strikes += 1
@@ -631,8 +640,6 @@ func _open_shop() -> void:
 	shop = {
 		"tools": Campaign.shop_stock(self),
 		"reroll_cost": int(round(Balance.SHOP_REROLL_BASE * mul)),
-		"mystery_price": Campaign.mystery_price(self),
-		"mystery_left": 1,
 	}
 	phase = "shop"
 
@@ -687,35 +694,6 @@ func _add_tool(id: String, paid: int) -> void:
 	tools.append(id)
 	tool_paid[id] = paid
 	stats["max_tools"] = maxi(int(stats["max_tools"]), tools.size())
-
-
-func mystery_block() -> String:
-	if phase != "shop":
-		return "-"
-	if int(shop.get("mystery_left", 0)) <= 0:
-		return Loc.t("block.sold_out")
-	if tools.size() >= max_tools():
-		return Loc.t("block.tools_full")
-	if Campaign.available_tools(self).is_empty():
-		return Loc.t("block.no_more_tools")
-	if gold - int(shop["mystery_price"]) < Balance.SHOP_MIN_RESERVE:
-		return Loc.t("block.reserve", {"g": Loc.gold(Balance.SHOP_MIN_RESERVE)})
-	return ""
-
-
-## 수상한 꾸러미: 값을 치르면 장터에 없는 것까지 포함해 무작위 유물 1개
-func buy_mystery() -> Dictionary:
-	if mystery_block() != "":
-		return {"ok": false, "reason": mystery_block()}
-	var price := int(shop["mystery_price"])
-	_spend(price)
-	var pool := Campaign.available_tools(self)
-	var id: String = pool[luck_rng.randi_range(0, pool.size() - 1)]
-	_add_tool(id, price)
-	(shop["tools"] as Array).erase(id)
-	shop["mystery_left"] = 0
-	stats["tools_bought"] += 1
-	return {"ok": true, "id": id, "price": price}
 
 
 func reroll_block() -> String:

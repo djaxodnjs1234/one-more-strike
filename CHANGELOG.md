@@ -1,5 +1,18 @@
 # 변경 기록 (Changelog)
 
+## v1.4.0 — 2026-12-09
+
+**처음 하는 사람도 따라오기 쉽게, 화면은 더 게임답게.**
+
+- **처음 안내**: 첫 주문에서 화면을 어둡게 하고 눌러야 할 버튼만 밝혀 줍니다 (망치질 → 확률 → 강타 → 납품)
+- **망치 속도**: 첫 삶에서는 아주 느리게 시작해 60번 칠 때까지 보통 속도로 빨라집니다 ('빠른 연출'을 켜면 생략)
+- **목표 화면**: 어디까지 만들면 다음 대장간으로 가는지, 가면 무엇을 받는지, 불씨로 무엇을 사는지 한 화면에. 첫 납품 뒤 한 번 뜨고, 일시 정지 메뉴에서 언제든
+- **유물 개편**: 새 아이콘, 효과는 숫자 한 줄로, 발동하면 아이콘이 크게 튀어나옴. 미다스의 손·복권·보험·첫 망치 등 효과 강화 (가격 +15%)
+- **나무 틀 UI**: 패널·버튼·카드에 나무·쇠 장식 틀
+- 빠진 것: 장터의 **수상한 꾸러미**
+
+**Easier to pick up, and a richer look.** A spotlight tutorial on the first order, a slow hammer that speeds up over your first life, a Goals screen (what the next forge needs and gives, what Embers buy), reworked relics (new icons, one-line numeric effects, bigger trigger pop, stronger luck/gold effects), wooden-frame UI. The Mystery Bundle was removed from the market.
+
 ## v1.3.0 — 2026-12-08
 
 **Windows 버전이 나왔고, 게임 구조를 새로 짰습니다.** 설치 방법은 [README](README.md#-내려받기)를 보세요.

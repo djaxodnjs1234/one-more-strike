@@ -28,6 +28,7 @@ var _sb := StyleBoxFlat.new()
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS   # 줄여 그리는 그림(유물·나무 틀)이 깨끗하게
 
 
 func region_at(pos: Vector2) -> Dictionary:
@@ -50,6 +51,47 @@ func _panel(r: Rect2, fill: Color = C_PANEL, border: Color = C_BORDER, radius: i
 	_sb.set_corner_radius_all(radius)
 	_sb.anti_aliasing = true
 	draw_style_box(_sb, r)
+
+
+# ─── 나무 틀 (Kenney "UI Pack - Adventure", CC0) ──────────────────
+# 텍스처는 2배 크기(128px)라 절반으로 줄여 그린다. 틀 가운데는 비어 있어 아래 채움색이 보인다.
+const FRAME_TEX := {
+	"metal": ["res://assets/ui/panel_border_brown.png", 40],         # 모서리에 쇠 장식
+	"wood": ["res://assets/ui/panel_border_brown_detail.png", 30],   # 나무만
+}
+const FRAME_SCALE := 0.5
+const TINT_WOOD := Color(0.62, 0.52, 0.44)      # 평소: 어두운 나무
+const TINT_FOCUS := Color(1.45, 1.3, 1.05)      # 고른 것: 밝은 금빛 나무
+const TINT_DIM := Color(0.46, 0.41, 0.38)
+const TINT_STAR := Color(1.4, 1.45, 0.95)
+const TINT_BAD := Color(1.25, 0.62, 0.52)
+const TINT_GOOD := Color(0.85, 1.3, 0.85)
+var _frames := {}
+
+
+## 나무 틀만 그린다 (채움은 따로)
+func _wood(r: Rect2, kind: String = "wood", tint: Color = TINT_WOOD) -> void:
+	var m: int = FRAME_TEX[kind][1]
+	if r.size.x < m * FRAME_SCALE * 2.0 or r.size.y < m * FRAME_SCALE * 2.0:
+		return
+	var sb: StyleBoxTexture = _frames.get(kind)
+	if sb == null:
+		sb = StyleBoxTexture.new()
+		sb.texture = load(FRAME_TEX[kind][0])
+		sb.set_texture_margin_all(m)
+		sb.draw_center = false
+		_frames[kind] = sb
+	sb.modulate_color = tint
+	var rr := r.grow(2) if kind == "metal" else r     # 쇠 장식 틀은 바깥에 빈 여백이 있다
+	draw_set_transform(rr.position, 0.0, Vector2(FRAME_SCALE, FRAME_SCALE))
+	draw_style_box(sb, Rect2(Vector2.ZERO, rr.size / FRAME_SCALE))
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+## 채움 + 나무 틀
+func _framed(r: Rect2, fill: Color = C_PANEL, kind: String = "wood", tint: Color = TINT_WOOD) -> void:
+	_panel(r.grow(-3), fill, Color(0, 0, 0, 0), 6, 0)
+	_wood(r, kind, tint)
 
 
 func _txt(pos: Vector2, s: String, size: int, color: Color = C_TEXT, align: int = HORIZONTAL_ALIGNMENT_LEFT,
@@ -103,8 +145,8 @@ func _divider(x0: float, x1: float, y: float) -> void:
 
 func _modal(r: Rect2, dim_alpha: float = 0.6) -> void:
 	_dim(dim_alpha)
-	_panel(r.grow(4), Color(0, 0, 0, 0.4), Color(0, 0, 0, 0), 16, 0)
-	_panel(r, Color(0.075, 0.057, 0.05, 0.98), C_BORDER.lightened(0.15), 14, 2)
+	_panel(r.grow(6), Color(0, 0, 0, 0.4), Color(0, 0, 0, 0), 16, 0)
+	_framed(r, Color(0.075, 0.057, 0.05, 0.98), "metal")
 
 
 func _arrow(c: Vector2, d: int, col: Color) -> void:
@@ -119,9 +161,9 @@ func _play_triangle(c: Vector2, col: Color) -> void:
 
 func _focus_box(r: Rect2, focused: bool, enabled: bool = true, radius: int = 8) -> void:
 	if focused:
-		_panel(r, Color(0.22, 0.14, 0.08, 0.95), C_ACCENT if enabled else C_DIM.lightened(0.2), radius, 3)
+		_framed(r, Color(0.22, 0.14, 0.08, 0.95), "wood", TINT_FOCUS if enabled else TINT_DIM.lightened(0.3))
 	else:
-		_panel(r, Color(0.08, 0.06, 0.05, 0.85), Color(0.25, 0.18, 0.12), radius, 1)
+		_framed(r, Color(0.08, 0.06, 0.05, 0.85), "wood", TINT_WOOD.darkened(0.1))
 
 
 ## 세로 메뉴. 조절 항목은 ◀ ▶ 영역도 등록한다.

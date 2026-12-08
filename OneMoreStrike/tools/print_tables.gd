@@ -50,7 +50,7 @@ func _init() -> void:
 	for id in Balance.TOOL_IDS:
 		var t: Dictionary = Balance.TOOLS[id]
 		var u: String = t["unlock"]
-		print("| %s | %s | %d금 | %s |" % [Loc.t("tool." + id), Loc.t("tool.%s.desc" % id), t["price"], "처음부터" if u == "" else "도전과제 「%s」" % Loc.t("ach." + u)])
+		print("| %s | %s | %d금 | %s |" % [Loc.t("tool." + id), Campaign.tool_short(id), t["price"], "처음부터" if u == "" else "도전과제 「%s」" % Loc.t("ach." + u)])
 	print("")
 	print("| 도전과제 | 조건 | 해금 |")
 	print("|---|---|---|")

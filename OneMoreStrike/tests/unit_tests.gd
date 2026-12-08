@@ -13,6 +13,7 @@ func _init() -> void:
 		"test_zero_break_levels",
 		"test_power_strike",
 		"test_suspense_taps",
+		"test_intro_slow_hammer",
 		"test_tool_effects_direction",
 		"test_pick_outcome_boundaries",
 		"test_zero_probability_never_drawn",
@@ -117,7 +118,7 @@ func test_zero_break_levels() -> void:
 func test_power_strike() -> void:
 	check(ForgeRules.level_gain("success", {}, true) == 2 and ForgeRules.level_gain("great", {}, true) == 4, "강타: 성공 +2, 대성공 +4")
 	check(ForgeRules.level_gain("hold", {}, true) == 0 and ForgeRules.level_gain("break", {}, true) == 0, "강타: 유지·파괴는 0")
-	check(ForgeRules.level_gain("great", _mods_with(["twin_anvil"]), true) == 6, "쌍둥이 모루 + 강타 대성공 = +6")
+	check(ForgeRules.level_gain("great", _mods_with(["twin_anvil"]), true) == 2 * int(Balance.TOOLS["twin_anvil"]["great_gain"]), "쌍둥이 모루 + 강타 대성공 = 2배")
 	var n := ForgeRules.get_odds("rapier", 8)
 	var p := ForgeRules.get_odds("rapier", 8, {}, true)
 	check(absi(int(p["break"]) - 2 * int(n["break"])) <= 2, "강타 파괴 ≈ 2배 (%d → %d)" % [n["break"], p["break"]])
@@ -146,6 +147,27 @@ func test_power_strike() -> void:
 	check(r["effective"] == "great" and gs.level == 9 and gs.stats["power_great"] == 1 and gs.stats["max_gain"] == 4, "강타 대성공 +4")
 
 
+func test_intro_slow_hammer() -> void:
+	var gs := GameState.new()
+	gs.new_game(11)
+	check(is_equal_approx(gs.intro_anim_mul(), Balance.INTRO_SLOW_SPEED), "첫 삶 첫 망치질: 아주 느리게 (×%.2f)" % gs.intro_anim_mul())
+	var prev := gs.intro_anim_mul()
+	var rising := true
+	for n in range(1, Balance.INTRO_SLOW_STRIKES + 1):
+		gs.stats["strikes"] = n
+		var m := gs.intro_anim_mul()
+		if m < prev - 0.0001:
+			rising = false
+		prev = m
+	check(rising, "칠수록 점점 빨라진다")
+	check(is_equal_approx(gs.intro_anim_mul(), 1.0), "%d번 치면 보통 속도" % Balance.INTRO_SLOW_STRIKES)
+	gs.stats["strikes"] = Balance.INTRO_SLOW_STRIKES * 3
+	check(is_equal_approx(gs.intro_anim_mul(), 1.0), "그 뒤로는 계속 보통 속도")
+	gs.stats["strikes"] = 0
+	gs.meta["rebirths"] = 1
+	check(is_equal_approx(gs.intro_anim_mul(), 1.0), "환생한 뒤에는 처음부터 보통 속도")
+
+
 func test_suspense_taps() -> void:
 	var safe := ForgeRules.get_odds("iron", 1)
 	check(ForgeRules.suspense_taps(safe) == Balance.TAPS_BASE, "안전 구간: 기본 망치질 %d번" % Balance.TAPS_BASE)
@@ -165,13 +187,13 @@ func test_tool_effects_direction() -> void:
 	var anvil := ForgeRules.get_odds("rapier", 10, _mods_with(["heavy_anvil"]))
 	check(int(anvil["break"]) < int(base["break"]) and int(anvil["hold"]) > int(base["hold"]), "묵직한 모루: 파괴↓ (줄어든 만큼 유지↑)")
 	var cursed := _mods_with(["cursed_scabbard"])
-	check(int(ForgeRules.get_odds("rapier", 10, cursed)["break"]) > int(base["break"]) and is_equal_approx(cursed["reward_mul"], 1.6), "저주받은 칼집: 파괴↑ 보상 ×1.6")
+	check(int(ForgeRules.get_odds("rapier", 10, cursed)["break"]) > int(base["break"]) and is_equal_approx(cursed["reward_mul"], float(Balance.TOOLS["cursed_scabbard"]["reward_mul"])), "저주받은 칼집: 파괴↑ 보상↑")
 	var glass := _mods_with(["glass_hammer"])
 	check(int(glass["success_gain"]) == 2 and int(ForgeRules.get_odds("rapier", 10, glass)["break"]) > int(base["break"]), "유리 망치: 성공 +2, 파괴↑")
-	check(int(_mods_with(["twin_anvil"])["great_gain"]) == 3, "쌍둥이 모루: 대성공 +3")
-	check(is_equal_approx(_mods_with(["merchant_scale", "cursed_scabbard"])["reward_mul"], 1.2 * 1.6), "보상 배율은 곱해짐")
+	check(int(_mods_with(["twin_anvil"])["great_gain"]) == int(Balance.TOOLS["twin_anvil"]["great_gain"]) and int(Balance.TOOLS["twin_anvil"]["great_gain"]) > 2, "쌍둥이 모루: 대성공이 더 오른다")
+	check(is_equal_approx(_mods_with(["merchant_scale", "cursed_scabbard"])["reward_mul"], float(Balance.TOOLS["merchant_scale"]["reward_mul"]) * float(Balance.TOOLS["cursed_scabbard"]["reward_mul"])), "보상 배율은 곱해짐")
 	check(is_equal_approx(ForgeRules.combo_mul(5, _mods_with(["chain_flame"])), 2.0) and is_equal_approx(ForgeRules.combo_mul(5), 1.5), "연쇄 불꽃: 콤보 보너스 2배")
-	check(is_equal_approx(_mods_with(["amplifier_rune"])["power_break_mul"], 1.4), "증폭 룬: 강타 파괴 ×1.4")
+	check(is_equal_approx(_mods_with(["amplifier_rune"])["power_break_mul"], float(Balance.TOOLS["amplifier_rune"]["power_break_mul"])) and float(Balance.TOOLS["amplifier_rune"]["power_break_mul"]) < Balance.POWER_BREAK_MUL, "증폭 룬: 강타 파괴가 덜 오른다")
 	var all := _mods_with(Balance.TOOL_IDS)
 	check(_valid(ForgeRules.get_odds("obsidian", 18, all, true)), "모든 유물 장착 + 강타도 확률 정상")
 
@@ -418,8 +440,12 @@ func test_relic_procs() -> void:
 	gs.tools = ["first_blow"]
 	var r := gs.strike(false, 999)
 	check(r["outcome"] == "hold" and r["effective"] == "success" and "first_blow" in r["procs"] and gs.level == 1, "첫 망치: 유지 → 성공")
+	var safe := int(Balance.TOOLS["first_blow"]["first_safe"])
+	for k in range(1, safe):
+		r = gs.strike(false, 999)
+		check(r["effective"] == "success" and "first_blow" in r["procs"], "첫 망치: %d타째도 성공" % (k + 1))
 	r = gs.strike(false, 999)
-	check(r["effective"] == "hold" and r["procs"].is_empty(), "첫 망치는 첫 타격만")
+	check(r["effective"] == "hold" and r["procs"].is_empty(), "첫 망치는 처음 %d타만" % safe)
 	gs.level = 8
 	gs.strike(false, 999)
 	gs.start_sword()
@@ -440,7 +466,7 @@ func test_relic_procs() -> void:
 	g3.level = 5
 	var cost := g3.strike_cost()
 	r = g3.strike(false, 0)
-	var expect := int(round(float(g3.order["reward"]) * 0.15))
+	var expect := int(round(float(g3.order["reward"]) * float(Balance.TOOLS["midas_touch"]["great_gold"])))
 	check(r["effective"] == "great" and r["gold_gain"] == expect and g3.gold == 500 - cost + expect, "미다스의 손 +%d" % expect)
 	# 보험 증서: 파괴 시 그 검에 쓴 금화의 절반
 	var g4 := _forge_state(4, "obsidian", 12, 2000)
@@ -449,7 +475,7 @@ func test_relic_procs() -> void:
 	g4.level = 10
 	var spent := g4.blade_spent + g4.strike_cost()
 	r = g4.strike(false, 999)
-	check(r["effective"] == "break" and r["refund"] == int(round(spent * 0.5)) and "insurance" in r["procs"], "보험 증서 환급 %d" % r["refund"])
+	check(r["effective"] == "break" and r["refund"] == int(round(spent * float(Balance.TOOLS["insurance"]["refund"]))) and "insurance" in r["procs"], "보험 증서 환급 %d" % r["refund"])
 	# 유리 망치 / 쌍둥이 모루 + 강타
 	var g5 := _forge_state(5, "iron", 15)
 	g5.tools = ["glass_hammer"]
@@ -459,7 +485,8 @@ func test_relic_procs() -> void:
 	g5.tools = ["twin_anvil"]
 	g5.level = 3
 	r = g5.strike(true, 0)
-	check(g5.level == 9 and g5.stats["max_gain"] == 6, "쌍둥이 모루 + 강타 대성공 = +6 (대박)")
+	var jack := 2 * int(Balance.TOOLS["twin_anvil"]["great_gain"])
+	check(g5.level == 3 + jack and g5.stats["max_gain"] == jack, "쌍둥이 모루 + 강타 대성공 = +%d (대박)" % jack)
 
 
 ## 확률로 발동하는 유물: 시드마다 결과가 다르지만 비율이 설정값 근처여야 한다
@@ -478,7 +505,7 @@ func test_relic_luck() -> void:
 			revives += 1
 			if gs.level != 8 or not gs.has_sword():
 				revives -= 1000
-	check(absf(revives / float(n) - 0.5) < 0.07, "불사조 깃털 부활 %.2f (≈0.5, −2단계)" % (revives / float(n)))
+	check(absf(revives / float(n) - float(Balance.TOOLS["phoenix_feather"]["revive_chance"])) < 0.07, "불사조 깃털 부활 %.2f (≈%.2f, −2단계)" % [revives / float(n), float(Balance.TOOLS["phoenix_feather"]["revive_chance"])])
 	# 행운의 편자 30%
 	var g2 := _forge_state(12, "iron", 19, 10000000)
 	g2.tools = ["lucky_horseshoe"]
@@ -488,7 +515,7 @@ func test_relic_luck() -> void:
 		var r2 := g2.strike(false, _roll_for(g2, "hold"))
 		if r2["effective"] == "success":
 			conv += 1
-	check(absf(conv / float(n) - 0.3) < 0.06, "행운의 편자 유지→성공 %.2f (≈0.3)" % (conv / float(n)))
+	check(absf(conv / float(n) - float(Balance.TOOLS["lucky_horseshoe"]["hold_to_success"])) < 0.06, "행운의 편자 유지→성공 %.2f" % (conv / float(n)))
 	# 도박꾼의 동전 ×2/×0.5, 복권 10% ×5
 	var wins := 0
 	var lot := 0
@@ -509,7 +536,7 @@ func test_relic_luck() -> void:
 			lot += 1
 	check(bad == 0, "동전·복권 보상 계산 (오류 %d)" % bad)
 	check(absf(wins / float(m) - 0.5) < 0.08, "동전 앞면 %.2f (≈0.5)" % (wins / float(m)))
-	check(absf(lot / float(m) - 0.1) < 0.05, "복권 당첨 %.2f (≈0.1)" % (lot / float(m)))
+	check(absf(lot / float(m) - float(Balance.TOOLS["lottery_ticket"]["lottery_chance"])) < 0.05, "복권 당첨 %.2f" % (lot / float(m)))
 
 
 func test_bankrupt_detection() -> void:
@@ -662,12 +689,7 @@ func test_shop_rules() -> void:
 	check(r["ok"] and gs.has_tool(id0) and gs.gold == 2000 - price, "유물 구매")
 	check(not (id0 in gs.shop["tools"]), "산 유물은 진열에서 빠짐")
 	check(gs.buy_tool_block(id0) != "", "이미 가진 유물은 다시 못 삼")
-	# 수상한 꾸러미
-	var g0 := gs.gold
-	var mp := int(gs.shop["mystery_price"])
-	var m := gs.buy_mystery()
-	check(m["ok"] and gs.tools.size() == 2 and gs.gold == g0 - mp and m["id"] != id0, "수상한 꾸러미: 새 유물 1개")
-	check(not gs.buy_mystery()["ok"] and gs.mystery_block() == Loc.t("block.sold_out"), "꾸러미는 장터마다 한 번")
+	check(not gs.shop.has("mystery_left") and not gs.has_method("buy_mystery"), "수상한 꾸러미는 없다")
 	# 최소 보유 금화
 	gs.gold = Balance.SHOP_MIN_RESERVE + 5
 	if gs.shop["tools"].size() > 0:
@@ -677,9 +699,7 @@ func test_shop_rules() -> void:
 	gs.tools = ["heavy_anvil", "merchant_scale", "twin_anvil", "glass_hammer"]
 	gs.tool_paid = {"heavy_anvil": 220, "merchant_scale": 200, "twin_anvil": 200, "glass_hammer": 160}
 	gs.shop["tools"] = ["war_drum"]
-	gs.shop["mystery_left"] = 1
 	check(gs.buy_tool_block("war_drum") == Loc.t("block.tools_full"), "유물 칸 가득")
-	check(gs.mystery_block() == Loc.t("block.tools_full"), "칸이 가득하면 꾸러미도 불가")
 	var r2 := gs.buy_tool("war_drum", 1)
 	check(r2["ok"] and r2["sold"] == "merchant_scale" and r2["refund"] == 100 and gs.tools.size() == 4 and gs.has_tool("war_drum"), "교체 시 절반 환불")
 	# 다시 진열
@@ -972,7 +992,13 @@ func test_achievement_data() -> void:
 	for id in Balance.TOOL_IDS:
 		var u2: String = Balance.TOOLS[id]["unlock"]
 		check(u2 == "" or ids.has(u2), "유물 해금 도전과제 존재 (%s)" % id)
-		check(Icons.TOOL_ICON.has(id) and Icons.TOOL_COLOR.has(id), "유물 아이콘·색 (%s)" % id)
+		check(ResourceLoader.exists("res://assets/relics/%s.png" % id) and Icons.TOOL_COLOR.has(id), "유물 아이콘 그림·색 (%s)" % id)
+		for lang in ["ko", "en"]:
+			var prev := Loc.lang
+			Loc.lang = lang
+			var fx := Campaign.tool_short(id)
+			Loc.lang = prev
+			check(fx != "" and not ("{" in fx) and fx.length() <= 30, "유물 효과 한 줄: 숫자가 다 채워지고 짧다 (%s/%s: %s)" % [id, lang, fx])
 	check(Balance.TOOL_IDS.size() == Balance.TOOLS.size() and Balance.TOOL_IDS.size() == 16, "유물 16종")
 	var all_tools: int = 0
 	for a in Balance.ACHIEVEMENTS:
@@ -1029,7 +1055,7 @@ func test_localization_complete() -> void:
 	for id in Balance.SWORD_IDS:
 		needed.append("sword." + id)
 	for id in Balance.TOOL_IDS:
-		needed.append_array(["tool." + id, "tool.%s.short" % id, "tool.%s.desc" % id])
+		needed.append_array(["tool." + id, "tool.%s.short" % id])
 	for a in Balance.ACHIEVEMENTS:
 		needed.append_array(["ach." + String(a["id"]), "ach.%s.desc" % a["id"]])
 	for t in Balance.OBJECTIVE_TYPES:

@@ -33,6 +33,7 @@
 - 화면에 보이는 확률이 **실제 판정에 쓰는 값 그대로**입니다.
 - 주문은 **끝없이** 이어지고 점점 어려워집니다. 버거워지면 **환생**해서 불씨로 **영구 강화**를 사고 더 강해져 돌아옵니다.
 - **마을 → 항구 → 왕성** 대장간으로 옮겨 가며 **+20 전설의 검**에 도전합니다.
+- 처음 하는 주문에서는 **눌러야 할 버튼을 하나씩 밝혀** 알려 주고, 망치질도 **천천히** 시작합니다.
 - **게임패드**(Xbox · PlayStation · Switch Pro) · **마우스** · **키보드** 어느 것으로도 끝까지 할 수 있고, **한국어 / English**를 지원합니다.
 
 <table>
@@ -54,9 +55,9 @@
 
 | 파일 | 크기 | 이런 분께 |
 |---|---|---|
-| `OneMoreStrike-Windows-v1.3.0.zip` | 약 48MB | **Windows** 10 / 11 (64비트) |
-| `OneMoreStrike-macOS-v1.3.0.dmg` | 약 77MB | **Mac** — 처음이라면 이것 (끌어다 놓기 설치) |
-| `OneMoreStrike-macOS-v1.3.0.zip` | 약 69MB | Mac — 압축을 풀어 바로 실행 |
+| `OneMoreStrike-Windows-v1.4.0.zip` | 약 46MB | **Windows** 10 / 11 (64비트) |
+| `OneMoreStrike-macOS-v1.4.0.dmg` | 약 74MB | **Mac** — 처음이라면 이것 (끌어다 놓기 설치) |
+| `OneMoreStrike-macOS-v1.4.0.zip` | 약 66MB | Mac — 압축을 풀어 바로 실행 |
 
 - Mac: macOS 11 이상(Apple Silicon M1~), macOS 10.13 이상(Intel). 하나의 앱이 두 칩을 모두 지원합니다.
 
@@ -64,7 +65,7 @@
 
 ## 🪟 설치하기 (Windows)
 
-1. 내려받은 **`OneMoreStrike-Windows-v1.3.0.zip`** 을 오른쪽 클릭 ▸ **압축 풀기**(모두 압축 풀기)를 누릅니다.
+1. 내려받은 **`OneMoreStrike-Windows-v1.4.0.zip`** 을 오른쪽 클릭 ▸ **압축 풀기**(모두 압축 풀기)를 누릅니다.
 2. 나온 `OneMoreStrike` 폴더에서 **`OneMoreStrike.exe`** 를 더블클릭합니다.
 3. 파란 **"Windows의 PC 보호"** 창이 뜨면 **[추가 정보]** ▸ **[실행]** 을 누릅니다.
    개인이 만든 게임이라 코드 서명이 없어서 처음 한 번 나타납니다.
@@ -79,7 +80,7 @@
 
 <p align="center"><img src="docs/images/ko/install-dmg.svg" alt="DMG 설치: 게임 아이콘을 응용 프로그램 폴더로 끌어다 놓기" width="760"></p>
 
-1. 내려받은 **`OneMoreStrike-macOS-v1.3.0.dmg`** 를 더블클릭합니다.
+1. 내려받은 **`OneMoreStrike-macOS-v1.4.0.dmg`** 를 더블클릭합니다.
 2. 열린 창에서 왼쪽의 **게임 아이콘**을 오른쪽 **「Applications(응용 프로그램)」** 폴더 위로 끌어다 놓습니다.
 3. **Launchpad** 또는 **Finder ▸ 응용 프로그램**에서 **「한 번 더 망치질」**(영어 macOS에서는 *One More Strike*)을 실행합니다.
 
@@ -202,8 +203,15 @@ flowchart LR
 
 - 주문 사이에 가끔 **이벤트**(주사위 내기 · 운명의 동전 · 수상한 상자 · 떠돌이 대장장이)가 찾아옵니다.
 - 납품하면 **장터**가 열립니다. **유물** 16종 중 최대 4개를 장착할 수 있고, 일부 유물은 도전과제로 열립니다.
+- 유물 효과는 "파괴 −25%"처럼 **숫자 한 줄**로 보이고, 발동하면 아이콘이 크게 튀어나옵니다.
 
-### ⑥ 환생과 영구 강화
+### ⑥ 목표 보기
+
+<p align="center"><img src="docs/images/ko/21-goals.jpg" alt="목표 화면" width="760"></p>
+
+**다음 대장간까지 남은 것**, **옮기면 받는 것**, **불씨로 살 수 있는 것**을 한 화면에 보여 줍니다. 첫 납품 뒤 한 번 뜨고, **일시 정지 ▸ 목표**에서 언제든 다시 볼 수 있습니다.
+
+### ⑦ 환생과 영구 강화
 
 <table>
   <tr>
@@ -220,7 +228,7 @@ flowchart LR
 - 불씨로 사는 **영구 강화**는 환생해도 사라지지 않습니다. 일부는 항구·왕성에 가야 열립니다.
 - 금화가 바닥나면 **파산** — 자동으로 환생하지만 불씨는 70%만 받습니다.
 
-### ⑦ 대장간 옮기기
+### ⑧ 대장간 옮기기
 
 <table>
   <tr>
@@ -241,7 +249,7 @@ flowchart LR
 
 만든 개수는 환생해도 남습니다. 화산 · 빙하 · 천공 · 신의 대장간은 준비 중입니다.
 
-### ⑧ 도전과제
+### ⑨ 도전과제
 
 <p align="center"><img src="docs/images/ko/17-achievements.jpg" alt="도전과제" width="640"></p>
 
@@ -308,7 +316,7 @@ flowchart LR
 <details>
 <summary><b>얼마나 걸리나요?</b></summary>
 
-봇 200명 시뮬레이션 중앙값으로 첫 환생 18분 · 항구 55분 · 왕성 약 2시간 · **전설의 검 약 2시간 50분**입니다. 사람은 보통 이보다 1.3~1.5배 더 걸립니다(추정).
+봇 200명 시뮬레이션 중앙값으로 첫 환생 17분 · 항구 54분 · 왕성 약 2시간 · **전설의 검 약 2시간 50분**입니다. 사람은 보통 이보다 1.3~1.5배 더 걸립니다(추정).
 </details>
 
 <details>
@@ -328,6 +336,8 @@ flowchart LR
 ## 🙏 크레딧
 
 - 기획 · 코드 · 그래픽(벡터 드로잉) · 효과음(직접 합성): 이 프로젝트에서 새로 만들었습니다.
+- 나무 틀: [Kenney](https://kenney.nl) "UI Pack - Adventure" (CC0)
+- 유물 아이콘: [game-icons.net](https://game-icons.net)의 Lorc, Delapouite, Willdabeast, Caro Asercion 작품 ([CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)) — 색·외곽선·그림자를 더했습니다.
 - 엔진: [Godot Engine](https://godotengine.org) 4.7 (MIT) · 글꼴: Noto Sans KR, Black Han Sans (SIL OFL 1.1) — [고지 보기](OneMoreStrike/THIRD_PARTY_NOTICES.md)
 - 엔진 서드파티 구성 요소의 전체 고지: [`GODOT_COPYRIGHT.txt`](OneMoreStrike/GODOT_COPYRIGHT.txt) — 배포본의 `Licenses` 폴더에도 들어 있습니다.
 - 영감: 강화 게임 장르와 ForgeTax(GraveYardDev). 이 게임은 ForgeTax 및 그 개발사와 **무관한 독립 작품**이며, 다른 게임의 이름·화면·그래픽·사운드·문장·수치·코드를 쓰지 않았습니다.

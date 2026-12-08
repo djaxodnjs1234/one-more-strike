@@ -53,7 +53,7 @@ STAGE="$(mktemp -d)"
 PKG="$STAGE/OneMoreStrike"
 mkdir -p "$PKG/Licenses"
 cp "$EXE" "$PKG/"
-cp "$ROOT/THIRD_PARTY_NOTICES.md" "$ROOT/GODOT_COPYRIGHT.txt" "$ROOT/fonts/OFL-NotoSansKR.txt" "$ROOT/fonts/OFL-BlackHanSans.txt" "$PKG/Licenses/"
+cp "$ROOT/THIRD_PARTY_NOTICES.md" "$ROOT/GODOT_COPYRIGHT.txt" "$ROOT/fonts/OFL-NotoSansKR.txt" "$ROOT/fonts/OFL-BlackHanSans.txt" "$ROOT/assets/ui/Kenney-License.txt" "$PKG/Licenses/"
 # 메모장에서 한글이 깨지지 않도록 UTF-8(BOM) · CRLF
 {
   printf '\xEF\xBB\xBF'

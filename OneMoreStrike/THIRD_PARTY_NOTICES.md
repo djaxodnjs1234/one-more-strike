@@ -1,6 +1,6 @@
 # 서드파티 고지 (Third-Party Notices)
 
-이 게임(한 번 더 망치질 / One More Strike)의 코드·그래픽·효과음·문장은 이 프로젝트에서 직접 만들었습니다.
+이 게임(한 번 더 망치질 / One More Strike)의 코드·효과음·문장과 대부분의 그림은 이 프로젝트에서 직접 만들었습니다.
 아래는 게임에 포함된 외부 구성 요소의 저작권과 라이선스입니다.
 
 ## Godot Engine — MIT License
@@ -29,8 +29,18 @@ Godot에 포함된 서드파티 구성 요소(HarfBuzz, ICU, ENet, Mbed TLS, SDL
 
 글꼴은 수정하지 않고 게임에 포함했으며, 글꼴만 따로 판매하지 않습니다.
 
+## 그림
+- **나무 틀·고리** (`assets/ui/`): Kenney, "UI Pack - Adventure" — CC0 1.0 (퍼블릭 도메인). https://kenney.nl
+  라이선스 원문: `assets/ui/Kenney-License.txt`
+- **유물 아이콘** (`assets/relics/`): game-icons.net — Creative Commons Attribution 3.0 (CC BY 3.0). https://creativecommons.org/licenses/by/3.0/
+  원본 흰 실루엣에 색 그라데이션·외곽선·그림자를 더했습니다 (`tools/gen_relic_icons.gd`). 원본: `assets/relics_src/`
+  - Icons made by **Lorc** (https://lorcblog.blogspot.com): anvil, scales, anvil-impact, feather, hammer-drop, fire-ring, rune-stone, gem-pendant, scroll-unfurled
+  - Icons made by **Delapouite** (https://delapouite.com): hammer-break, drum, horseshoe, scabbard, ticket
+  - Icons made by **Willdabeast** (http://wjbstories.blogspot.com): gold-bar
+  - Icons made by **Caro Asercion**: coinflip
+
 ## 효과음
-모든 효과음(59개)은 tools/gen_sfx.py로 직접 합성했습니다 (외부 음원·라이브러리 없음).
+모든 효과음은 tools/gen_sfx.py로 직접 합성했습니다 (외부 음원·라이브러리 없음).
 
 ## 영감
 이 게임은 강화 게임 장르와 ForgeTax(GraveYardDev)에서 영감을 받아 새로 만든 독립 작품입니다.

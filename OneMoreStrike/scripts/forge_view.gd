@@ -80,6 +80,7 @@ var _rng := RandomNumberGenerator.new()
 
 func _ready() -> void:
 	_rng.seed = 90210
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	_glow_tex = _make_radial()
 	_build_backdrop()
 	var add_mat := CanvasItemMaterial.new()
@@ -852,7 +853,8 @@ func _draw_top() -> void:
 				center = SWORD_POS + Vector2(150, 70 + int(pp["slot"]) * 34 - 18.0 * _ease_out(t / 0.4))
 		var fs := int(size * scl)
 		if kind == "relic":
-			Icons.tool(ci, String(pp["id"]), center + Vector2(-Fonts.width(Fonts.bold(), pp["text"], fs) * 0.5 - 22, -fs * 0.34), 13, fade)
+			var pop := 1.0 + 0.6 * exp(-maxf(t, 0.0) * 9.0)
+			Icons.tool(ci, String(pp["id"]), center + Vector2(-Fonts.width(Fonts.bold(), pp["text"], fs) * 0.5 - 30, -fs * 0.34), 20 * pop, fade)
 			Fonts.text(ci, Fonts.bold(), center, pp["text"], fs, Color(col.r, col.g, col.b, fade),
 				HORIZONTAL_ALIGNMENT_CENTER, 6, Color(0.05, 0.03, 0.02, 0.9 * fade))
 			if pp["sub"] != "":

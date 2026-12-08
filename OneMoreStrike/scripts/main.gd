@@ -7,7 +7,7 @@ extends Node
 
 enum Screen {
 	TITLE, SETTINGS, HOWTO, ACHIEVEMENTS, ORDER_SELECT, FORGE, PAUSE, CONFIRM,
-	ORDER_DONE, EVENT, SHOP, GAMEOVER, REBIRTH, ARRIVAL,
+	ORDER_DONE, EVENT, SHOP, GAMEOVER, REBIRTH, ARRIVAL, GOALS,
 }
 
 const GAME_ACTIONS := ["confirm", "back", "power", "deliver", "pause"]
@@ -67,6 +67,8 @@ var strike_counter := 0          # 실제로 실행된 타격 수 (중복 입력
 var forced_seed := -1
 var debug_next_roll := -1        # 자동 테스트·캡처 전용: 다음 타격 판정값 지정
 var test_speed := 1.0
+var intro_slow_off := false     # 테스트: 첫 삶의 느린 망치질을 끈다 (연출 시간 검사용)
+var strike_speed_now := 1.0
 var user_args: Dictionary = {}
 var _nav_hold: Dictionary = {}
 
@@ -120,12 +122,19 @@ func anim_speed() -> float:
 	return Settings.anim_speed() * test_speed
 
 
+## 망치질 연출 속도: 첫 삶에서는 아주 느리게 시작해 점점 보통 속도로 ('빠른 연출'을 켜면 생략)
+func strike_speed() -> float:
+	if Settings.fast_anim or intro_slow_off:
+		return anim_speed()
+	return anim_speed() * state.intro_anim_mul()
+
+
 # ─── 매 프레임 ───────────────────────────────────────────────
 func _process(delta: float) -> void:
 	input_grace = maxf(0.0, input_grace - delta)
 	message_time += delta
 	if busy:
-		strike_anim_t += delta * anim_speed()
+		strike_anim_t += delta * strike_speed_now
 	if not gamble_anim.is_empty():
 		gamble_anim["t"] = float(gamble_anim["t"]) + delta * anim_speed()
 	if not disconnected and screen in GAMEPLAY_SCREENS:
@@ -144,7 +153,7 @@ func _is_title_backdrop() -> bool:
 		return true
 	if screen == Screen.CONFIRM:
 		return confirm_return == Screen.TITLE
-	if screen in [Screen.SETTINGS, Screen.HOWTO, Screen.ACHIEVEMENTS]:
+	if screen in [Screen.SETTINGS, Screen.HOWTO, Screen.ACHIEVEMENTS, Screen.GOALS]:
 		return return_screen == Screen.TITLE
 	return false
 
@@ -213,7 +222,7 @@ func _exit_tree() -> void:
 
 func _save_all() -> void:
 	Settings.save()
-	if screen in SAVE_SCREENS or screen in [Screen.PAUSE, Screen.CONFIRM, Screen.SETTINGS, Screen.HOWTO, Screen.ACHIEVEMENTS]:
+	if screen in SAVE_SCREENS or screen in [Screen.PAUSE, Screen.CONFIRM, Screen.SETTINGS, Screen.HOWTO, Screen.ACHIEVEMENTS, Screen.GOALS]:
 		if state.phase in ["select", "blank", "forge", "done", "event", "shop", "rebirth"] and gamble_anim.is_empty():
 			_save_run()
 	Profile.flush()
@@ -356,12 +365,13 @@ func menu_items() -> Array:
 				{"id": "language", "label": Loc.t("set.language"), "value": Loc.t("lang." + Settings.language), "adjust": true},
 				{"id": "back", "label": Loc.t("menu.back")},
 			]
-		Screen.HOWTO, Screen.ACHIEVEMENTS:
+		Screen.HOWTO, Screen.ACHIEVEMENTS, Screen.GOALS:
 			return [{"id": "back", "label": Loc.t("menu.back")}]
 		Screen.PAUSE:
 			return [
 				{"id": "resume", "label": Loc.t("menu.resume")},
 				{"id": "rebirth", "label": rebirth_label(), "enabled": state.rebirth_block() == "", "rebirth": true},
+				{"id": "goals", "label": Loc.t("menu.goals")},
 				{"id": "howto", "label": Loc.t("menu.howto")},
 				{"id": "achievements", "label": Loc.t("menu.achievements")},
 				{"id": "settings", "label": Loc.t("menu.settings")},
@@ -407,7 +417,6 @@ func menu_items() -> Array:
 			for id in state.shop.get("tools", []):
 				var b := state.buy_tool_block(id)
 				items2.append({"id": "tool", "tool": id, "enabled": b == "" or b == Loc.t("block.tools_full")})
-			items2.append({"id": "mystery", "enabled": state.mystery_block() == ""})
 			items2.append({"id": "reroll", "enabled": state.reroll_block() == ""})
 			items2.append({"id": "leave", "label": Loc.t("shop.leave")})
 			return items2
@@ -599,7 +608,7 @@ func _activate(it: Dictionary) -> void:
 	if it.get("adjust", false):
 		_adjust(id, 1, true)
 		return
-	if not it.get("enabled", true) and not (id in ["tool", "mystery", "reroll", "slot", "event_opt", "upgrade", "rebirth"]):
+	if not it.get("enabled", true) and not (id in ["tool", "reroll", "slot", "event_opt", "upgrade", "rebirth"]):
 		_warn(Loc.t("warn.unavailable"))
 		return
 	match id:
@@ -638,6 +647,8 @@ func _activate(it: Dictionary) -> void:
 		"achievements":
 			ach_page = 0
 			_open_sub(Screen.ACHIEVEMENTS)
+		"goals":
+			_open_sub(Screen.GOALS)
 		"quit":
 			_save_all()
 			get_tree().quit()
@@ -669,6 +680,10 @@ func _activate(it: Dictionary) -> void:
 			Sfx.play("ui_select")
 			state.advance_from_done()
 			_go_phase()
+			# 첫 납품 뒤 한 번: 어디까지 가면 무엇을 받는지, 환생하면 무엇을 살 수 있는지 보여 준다
+			if not bool(state.meta.get("goals_seen", false)):
+				state.meta["goals_seen"] = true
+				_open_sub(Screen.GOALS)
 		"event_opt":
 			_choose_event(int(it["index"]))
 		"tool":
@@ -679,14 +694,6 @@ func _activate(it: Dictionary) -> void:
 			Sfx.play("ui_back")
 			shop_replace_id = ""
 			menu_index = 0
-		"mystery":
-			var r := state.buy_mystery()
-			if r["ok"]:
-				Sfx.play("relic")
-				_msg(Loc.t("shop.mystery_got", {"tool": Loc.t("tool." + String(r["id"]))}), "great")
-				_after_shop_change()
-			else:
-				_warn(state.mystery_block())
 		"reroll":
 			var r2 := state.reroll_shop()
 			if r2["ok"]:
@@ -702,7 +709,7 @@ func _activate(it: Dictionary) -> void:
 
 func _back() -> void:
 	match screen:
-		Screen.SETTINGS, Screen.HOWTO, Screen.ACHIEVEMENTS:
+		Screen.SETTINGS, Screen.HOWTO, Screen.ACHIEVEMENTS, Screen.GOALS:
 			Sfx.play("ui_back")
 			_go(return_screen)
 			menu_index = return_index
@@ -740,7 +747,7 @@ func _return_from_confirm() -> void:
 
 
 func _open_pause() -> void:
-	if screen in [Screen.PAUSE, Screen.CONFIRM, Screen.SETTINGS, Screen.HOWTO, Screen.ACHIEVEMENTS]:
+	if screen in [Screen.PAUSE, Screen.CONFIRM, Screen.SETTINGS, Screen.HOWTO, Screen.ACHIEVEMENTS, Screen.GOALS]:
 		return
 	Sfx.play("ui_select")
 	pause_return = screen
@@ -931,6 +938,7 @@ func do_strike(power: bool = false) -> void:
 		return
 	busy = true
 	strike_counter += 1
+	strike_speed_now = strike_speed()
 	var snap := GameState.new()
 	snap.from_dict(state.to_dict())
 	var r := state.strike(power, debug_next_roll)
@@ -941,7 +949,7 @@ func do_strike(power: bool = false) -> void:
 	strike_anim_t = 0.0
 	_msg("", "")
 	_save_run()
-	forge_view.play_strike(r, anim_speed())
+	forge_view.play_strike(r, strike_speed_now)
 	await forge_view.strike_finished
 	pre_strike = null
 	busy = false
@@ -1182,20 +1190,28 @@ func button_label(action: String) -> String:
 	return {"confirm": "A", "back": "B", "power": "X", "deliver": "Y", "pause": "Menu"}.get(action, action)
 
 
-## 첫 삶에서만 화면 위에 한 줄 도움말 (첫 주문 · 첫 피버)
+## 첫 삶의 첫 피버에만 화면 위에 한 줄 도움말
 func tutorial_tip() -> String:
 	if not state.has_sword() or screen != Screen.FORGE or busy:
 		return ""
 	if state.in_fever() and int(state.meta.get("rebirths", 0)) == 0 and int(state.stats.get("fevers", 0)) <= 1:
 		return Loc.t("tip.fever", {"b": int(round((1.0 - Balance.FEVER_BREAK_MUL) * 100))})
-	if not state.is_tutorial():
-		return ""
-	var mouse := device_style == "mouse"
-	var strikes := int(state.stats["strikes"])
-	if strikes == 0:
-		return Loc.t("tip.first_strike_mouse") if mouse else Loc.t("tip.first_strike", {"btn": button_label("confirm")})
-	if state.can_deliver():
-		return Loc.t("tip.deliver_mouse") if mouse else Loc.t("tip.deliver", {"btn": button_label("deliver")})
-	if strikes <= 2:
-		return Loc.t("tip.power_mouse") if mouse else Loc.t("tip.power", {"btn": button_label("power")})
 	return ""
+
+
+## 처음 하는 사람 안내 (첫 삶의 첫 주문): 화면을 어둡게 하고 눌러야 할 곳만 밝힌다.
+## {"target": strike|power|deliver|odds, "text": 짧은 글, "action": 버튼 그림} · 안내가 없으면 빈 사전
+func coach_step() -> Dictionary:
+	if not state.is_tutorial() or not state.has_sword() or screen != Screen.FORGE or busy:
+		return {}
+	var strikes := int(state.stats["strikes"])
+	if state.can_deliver():
+		return {"target": "deliver", "text": Loc.t("coach.deliver"), "action": "deliver"}
+	match strikes:
+		0:
+			return {"target": "strike", "text": Loc.t("coach.strike"), "action": "confirm"}
+		1:
+			return {"target": "odds", "text": Loc.t("coach.odds"), "action": ""}
+		2:
+			return {"target": "power", "text": Loc.t("coach.power"), "action": "power"}
+	return {}

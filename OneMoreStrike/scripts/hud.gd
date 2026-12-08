@@ -24,10 +24,15 @@ const BTN_H := 88.0
 const BTN_GAP := 18.0
 
 var _disp_gold := 0.0
+var _coach_key := ""
+var _coach_t := 0.0
+const COACH_DELAY := 0.55      # 결과를 먼저 보여 주고 안내를 띄운다
+const COACH_FADE := 0.35
 
 
 func _process(delta: float) -> void:
 	t += delta
+	_coach_t += delta
 	if main:
 		var gs: GameState = main.view_state()
 		if main._is_title_backdrop():
@@ -71,6 +76,8 @@ func _draw() -> void:
 			_draw_rebirth()
 		S.ARRIVAL:
 			_draw_arrival()
+		S.GOALS:
+			_draw_goals()
 	if sc != S.FORGE and main.message_screen == sc and main.message_kind in ["warn", "info", "great", "break"] and main.message_time < 3.0:
 		_draw_floating_message()
 	_draw_hint_bar()
@@ -128,9 +135,12 @@ func _draw_forge_hud() -> void:
 	_draw_order_panel()
 	_draw_odds_panel()
 	if main.screen == Main.Screen.FORGE:
-		_draw_message()
+		if not _coach_on():
+			_draw_message()
 		_draw_tip()
 	_draw_action_bar()
+	if main.screen == Main.Screen.FORGE:
+		_draw_coach()
 
 
 func place_name(i: int) -> String:
@@ -172,7 +182,7 @@ func _draw_top_bar() -> void:
 func _draw_order_panel() -> void:
 	var gs: GameState = main.view_state()
 	var r := LEFT
-	_panel(r)
+	_framed(r, C_PANEL, "metal")
 	var x := r.position.x + 18
 	var xr := r.end.x - 18
 	var y := r.position.y
@@ -299,7 +309,7 @@ func _odds_view() -> Dictionary:
 func _draw_odds_panel() -> void:
 	var gs: GameState = main.view_state()
 	var r := RIGHT
-	_panel(r)
+	_framed(r, C_PANEL, "metal")
 	var x := r.position.x + 18
 	var xr := r.end.x - 18
 	var y := r.position.y
@@ -397,14 +407,14 @@ func _draw_relics(r: Rect2) -> void:
 		if f > 0.0:
 			var col := Icons.tool_color(id)
 			draw_rect(Rect2(x - 6, py - 15, r.size.x - 24, 21), Color(col.r, col.g, col.b, 0.3 * f))
-		Icons.tool(self, id, Vector2(x + 8, py - 5), 9)
+		Icons.tool(self, id, Vector2(x + 8, py - 5), 10)
 		var xr := r.end.x - 18
 		var name := Loc.t("tool." + id)
 		var fs := 13 if gs.tools.size() <= 4 else 11
 		var nsz := _fit(Fonts.bold(), name, fs, 120.0)
 		_bold(Vector2(x + 24, py), name, nsz, C_TEXT.lerp(Icons.tool_color(id), f))
 		var room := xr - (x + 24) - Fonts.width(Fonts.bold(), name, nsz) - 10.0
-		_txt_fit(Vector2(xr, py), Loc.t("tool.%s.short" % id), fs - 1, room, C_MUTED.lerp(C_TEXT, f), HORIZONTAL_ALIGNMENT_RIGHT)
+		_txt_fit(Vector2(xr, py), Campaign.tool_short(id), fs - 1, room, C_MUTED.lerp(C_TEXT, f), HORIZONTAL_ALIGNMENT_RIGHT)
 
 
 ## 색에만 의존하지 않도록 결과마다 다른 무늬를 넣는다.
@@ -496,6 +506,80 @@ func _draw_tip() -> void:
 	_txt(Vector2(r.position.x + 56, r.position.y + 23), tip, size, C_TEXT)
 
 
+## 안내가 떠 있으면 결과 한 줄은 숨긴다 (화살표와 겹치지 않게)
+func _coach_on() -> bool:
+	var key := String(main.coach_step().get("target", ""))
+	return key != "" and key == _coach_key and _coach_t > COACH_DELAY
+
+
+## 처음 하는 사람 안내: 화면을 어둡게 하고 눌러야 할 곳만 밝힌 뒤, 화살표 + 버튼 그림 + 짧은 글
+func _draw_coach() -> void:
+	var c: Dictionary = main.coach_step()
+	var key := String(c.get("target", ""))
+	if key != _coach_key:
+		_coach_key = key
+		_coach_t = 0.0
+	if key == "":
+		return
+	var a := clampf((_coach_t - COACH_DELAY) / COACH_FADE, 0.0, 1.0)
+	if a <= 0.0:
+		return
+	var hole := _coach_rect(key).grow(8)
+	var dim := Color(0, 0, 0, 0.62 * a)
+	draw_rect(Rect2(0, 0, 1280, hole.position.y), dim)
+	draw_rect(Rect2(0, hole.end.y, 1280, 720 - hole.end.y), dim)
+	draw_rect(Rect2(0, hole.position.y, hole.position.x, hole.size.y), dim)
+	draw_rect(Rect2(hole.end.x, hole.position.y, 1280 - hole.end.x, hole.size.y), dim)
+	var pulse := 0.55 + 0.45 * sin(t * 5.0)
+	_panel(hole, Color(0, 0, 0, 0), Color(C_ACCENT.r, C_ACCENT.g, C_ACCENT.b, pulse * a), 16, 4)
+	# 글 상자: 버튼이면 위에, 확률 칸이면 왼쪽에
+	var text := String(c.get("text", ""))
+	var action := String(c.get("action", ""))
+	if action != "" and main.device_style == "mouse":
+		action = "confirm"          # 마우스는 클릭 그림
+	var gw := (_glyph_width(action) + 12.0) if action != "" else 0.0
+	var size := 24
+	var w := Fonts.width(Fonts.bold(), text, size) + gw + 44
+	var bob := sin(t * 6.0) * 7.0
+	var box: Rect2
+	var tip: Vector2
+	var dir: Vector2
+	if key == "odds":
+		box = Rect2(hole.position.x - 70 - w, hole.position.y + 120, w, 54)
+		tip = Vector2(hole.position.x - 8 + bob, box.get_center().y)
+		dir = Vector2.RIGHT
+	else:
+		box = Rect2(clampf(hole.get_center().x - w * 0.5, 16, 1264 - w), hole.position.y - 122, w, 54)
+		tip = Vector2(hole.get_center().x, hole.position.y - 8 + bob)
+		dir = Vector2.DOWN
+	_panel(box, Color(0.16, 0.1, 0.05, 0.97 * a), Color(C_ACCENT.r, C_ACCENT.g, C_ACCENT.b, a), 27, 3)
+	var x := box.position.x + 22
+	if action != "":
+		_glyph(Vector2(x + gw * 0.5 - 6, box.get_center().y), action, false)
+		x += gw
+	_bold(Vector2(x, box.get_center().y + 9), text, size, Color(1, 0.95, 0.85, a))
+	# 화살표 (끝이 대상 쪽)
+	var side := Vector2(-dir.y, dir.x)
+	var base := tip - dir * 26.0
+	var col := Color(C_ACCENT.r, C_ACCENT.g, C_ACCENT.b, a)
+	draw_colored_polygon(PackedVector2Array([tip, base + side * 15.0, base - side * 15.0]), col)
+	draw_line(base, base - dir * 30.0, col, 9.0, true)
+
+
+func _coach_rect(key: String) -> Rect2:
+	var x0 := 640.0 - (BTN_W * 3 + BTN_GAP * 2) * 0.5
+	match key:
+		"strike":
+			return Rect2(x0, BTN_Y, BTN_W, BTN_H)
+		"power":
+			return Rect2(x0 + (BTN_W + BTN_GAP), BTN_Y, BTN_W, BTN_H)
+		"deliver":
+			return Rect2(x0 + 2 * (BTN_W + BTN_GAP), BTN_Y, BTN_W, BTN_H)
+		"odds":
+			return Rect2(RIGHT.position.x, RIGHT.position.y, RIGHT.size.x, RIGHT.size.y - 126)
+	return Rect2()
+
+
 func _draw_action_bar() -> void:
 	var gs: GameState = main.view_state()
 	var in_forge: bool = main.screen == Main.Screen.FORGE
@@ -529,10 +613,10 @@ func _draw_action_bar() -> void:
 		var accent := Color(1.0, 0.45, 0.25) if sp.get("power", false) else C_ACCENT
 		if focused:
 			var pulse := 0.85 + 0.15 * sin(t * 5.0)
-			_panel(r.grow(2), Color(0.24, 0.15, 0.08, 0.97), Color(accent.r, accent.g, accent.b, pulse), 12, 4)
+			_framed(r.grow(2), Color(0.24, 0.15, 0.08, 0.97), "wood", TINT_FOCUS * Color(1, 1, 1, pulse) if not sp.get("power", false) else Color(1.6, 1.0, 0.8, pulse))
 			_play_triangle(Vector2(r.position.x + 13, r.position.y + 32), accent)
 		else:
-			_panel(r, Color(0.08, 0.06, 0.05, 0.9), Color(0.3, 0.21, 0.13), 12, 2)
+			_framed(r, Color(0.08, 0.06, 0.05, 0.9), "wood")
 		if main.busy:
 			draw_rect(r, Color(0, 0, 0, 0.25))
 		var tcol := C_TEXT if ok else C_DIM
@@ -576,9 +660,9 @@ func _offer_card(r: Rect2, o: Dictionary, i: int, count: int) -> void:
 	var focused: bool = main.menu_index == i
 	var special: bool = o.get("boss", false)
 	if focused:
-		_panel(r.grow(3), Color(0.2, 0.13, 0.07, 0.98), C_ACCENT, 14, 4)
+		_framed(r.grow(3), Color(0.2, 0.13, 0.07, 0.98), "metal", TINT_FOCUS)
 	else:
-		_panel(r, Color(0.075, 0.057, 0.05, 0.97), C_STAR.darkened(0.45) if special else C_BORDER.lightened(0.1), 14, 2)
+		_framed(r, Color(0.075, 0.057, 0.05, 0.97), "metal", TINT_STAR * 0.8 if special else TINT_WOOD)
 	_reg(r, "menu", i)
 	var x := r.position.x + 28
 	var xr := r.end.x - 28
@@ -645,15 +729,9 @@ func _draw_shop() -> void:
 				var tid: String = it["tool"]
 				Icons.tool(self, tid, Vector2(row.position.x + 52, row.get_center().y), 21, 1.0 if enabled else 0.5)
 				_bold_fit(Vector2(row.position.x + 86, ry + 27), Loc.t("tool." + tid), 18, 270, col)
-				_txt_fit(Vector2(row.position.x + 86, ry + 49), Loc.t("tool.%s.short" % tid), 13, 290, C_MUTED)
+				_txt_fit(Vector2(row.position.x + 86, ry + 49), Campaign.tool_short(tid), 13, 290, C_MUTED)
 				var price := _g(gs.tool_price(tid)) if it["id"] == "tool" else "+" + _g(gs.tool_refund(int(it["index"])))
 				_bold(Vector2(row.end.x - 18, ry + 39), price, 19, gold_col if enabled else C_DIM, HORIZONTAL_ALIGNMENT_RIGHT)
-			"mystery":
-				_mystery_icon(Vector2(row.position.x + 52, row.get_center().y), 20, col)
-				_bold(Vector2(row.position.x + 86, ry + 27), Loc.t("shop.mystery"), 18, col)
-				var left := int(gs.shop.get("mystery_left", 0)) > 0
-				_txt(Vector2(row.position.x + 86, ry + 49), Loc.t("shop.mystery_sub") if left else Loc.t("block.sold_out"), 13, C_MUTED)
-				_bold(Vector2(row.end.x - 18, ry + 39), _g(int(gs.shop.get("mystery_price", 0))), 19, gold_col if enabled else C_DIM, HORIZONTAL_ALIGNMENT_RIGHT)
 			"reroll":
 				_reroll_icon(Vector2(row.position.x + 52, row.get_center().y), col)
 				_bold(Vector2(row.position.x + 86, ry + 39), Loc.t("shop.reroll"), 18, col)
@@ -665,15 +743,15 @@ func _draw_shop() -> void:
 	# 오른쪽: 고른 항목 설명 + 장착한 유물
 	var px := r.position.x + 560
 	var pw := r.end.x - 32 - px
-	var card := Rect2(px, y + 88, pw, 250)
-	_panel(card, Color(0.1, 0.075, 0.06, 0.95), Color(0.3, 0.21, 0.13), 10, 1)
+	var card := Rect2(px, y + 88, pw, 176)
+	_framed(card, Color(0.1, 0.075, 0.06, 0.95), "wood")
 	var cx := card.position.x + 24
 	var fid := String(focus_it.get("id", ""))
 	if fid in ["tool", "slot"]:
 		var tid: String = focus_it["tool"]
-		Icons.tool(self, tid, Vector2(cx + 34, card.position.y + 50), 34)
-		_ttl_fit(Vector2(cx + 84, card.position.y + 60), Loc.t("tool." + tid), 30, pw - 120, Icons.tool_color(tid).lerp(C_TEXT, 0.4))
-		Fonts.para(self, Fonts.body(), Vector2(cx, card.position.y + 124), Loc.t("tool.%s.desc" % tid), 18, C_TEXT, pw - 48)
+		Icons.tool(self, tid, Vector2(cx + 46, card.position.y + 72), 46)
+		_ttl_fit(Vector2(cx + 112, card.position.y + 66), Loc.t("tool." + tid), 30, pw - 150, Icons.tool_color(tid).lerp(C_TEXT, 0.4))
+		_bold_fit(Vector2(cx + 112, card.position.y + 104), Campaign.tool_short(tid), 22, pw - 150, C_GOOD)
 		if String(Balance.TOOLS[tid]["unlock"]) != "":
 			_txt(Vector2(card.end.x - 20, card.position.y + 30), Loc.t("shop.unlocked_tool"), 13, C_STAR, HORIZONTAL_ALIGNMENT_RIGHT)
 		if fid == "tool":
@@ -684,13 +762,6 @@ func _draw_shop() -> void:
 				_txt_fit(Vector2(cx, card.end.y - 22), block, 14, pw - 48, C_BAD)
 		else:
 			_txt_fit(Vector2(cx, card.end.y - 22), Loc.t("shop.sell_line", {"g": _g(gs.tool_refund(int(focus_it["index"])))}), 14, pw - 48, C_ACCENT)
-	elif fid == "mystery":
-		_mystery_icon(Vector2(cx + 34, card.position.y + 50), 30, C_TEXT)
-		_ttl(Vector2(cx + 84, card.position.y + 60), Loc.t("shop.mystery"), 30, C_TEXT)
-		Fonts.para(self, Fonts.body(), Vector2(cx, card.position.y + 124), Loc.t("shop.mystery_desc"), 18, C_TEXT, pw - 48)
-		var mb := gs.mystery_block()
-		if mb != "" and mb != "-":
-			_txt_fit(Vector2(cx, card.end.y - 22), mb, 14, pw - 48, C_BAD)
 	elif fid == "reroll":
 		_reroll_icon(Vector2(cx + 34, card.position.y + 50), C_TEXT)
 		_ttl(Vector2(cx + 84, card.position.y + 60), Loc.t("shop.reroll"), 30, C_TEXT)
@@ -698,24 +769,19 @@ func _draw_shop() -> void:
 	else:
 		_ttl(Vector2(cx, card.position.y + 60), Loc.t("shop.leave_title"), 30, C_TEXT)
 	# 장착한 유물 칸
-	var ty := y + 366
+	var ty := y + 300
 	_bold(Vector2(px, ty), Loc.t("tools.header", {"n": gs.tools.size(), "max": gs.max_tools()}), 16, C_TEXT)
 	for i in range(gs.max_tools()):
 		var sr := Rect2(px + (i % 2) * (pw * 0.5 + 4), ty + 14 + (i / 2) * 58, pw * 0.5 - 4, 50)
 		var hl: bool = replacing and main.menu_index == i
-		_panel(sr, Color(0.09, 0.07, 0.06, 0.9), C_ACCENT if hl else Color(0.25, 0.18, 0.12), 8, 2 if hl else 1)
+		_framed(sr, Color(0.09, 0.07, 0.06, 0.9), "wood", TINT_FOCUS if hl else TINT_WOOD.darkened(0.15))
 		if i < gs.tools.size():
 			var tid2: String = gs.tools[i]
 			Icons.tool(self, tid2, Vector2(sr.position.x + 26, sr.get_center().y), 16)
 			_bold_fit(Vector2(sr.position.x + 50, sr.position.y + 22), Loc.t("tool." + tid2), 14, sr.size.x - 58)
-			_txt_fit(Vector2(sr.position.x + 50, sr.position.y + 40), Loc.t("tool.%s.short" % tid2), 11, sr.size.x - 58, C_MUTED)
+			_txt_fit(Vector2(sr.position.x + 50, sr.position.y + 40), Campaign.tool_short(tid2), 11, sr.size.x - 58, C_MUTED)
 		else:
 			_txt(Vector2(sr.get_center().x, sr.get_center().y + 5), Loc.t("tools.empty_slot"), 13, C_DIM, HORIZONTAL_ALIGNMENT_CENTER)
-
-
-func _mystery_icon(c: Vector2, s: float, col: Color) -> void:
-	Icons.glyph(self, "bag", c, s, Color(0.75, 0.55, 0.95, col.a))
-	_bold(c + Vector2(0, s * 0.55), "?", int(s * 1.1), Color(1, 1, 1, col.a), HORIZONTAL_ALIGNMENT_CENTER)
 
 
 func _reroll_icon(c: Vector2, col: Color) -> void:
@@ -834,7 +900,7 @@ func _die(c: Vector2, s: float, face: int, rot: float, col: Color) -> void:
 
 # ─── 일시 정지·확인 ───────────────────────────────────────────
 func _draw_pause() -> void:
-	var r := Rect2(420, 80, 440, 520)
+	var r := Rect2(420, 48, 440, 616)
 	_modal(r)
 	_ttl(Vector2(r.get_center().x, r.position.y + 62), Loc.t("pause.title"), 40, C_ACCENT, HORIZONTAL_ALIGNMENT_CENTER)
 	var items: Array = main.menu_items()
@@ -933,7 +999,7 @@ func _draw_gameover() -> void:
 	var lr: Dictionary = gs.meta.get("last_rebirth", {})
 	_dim(0.8)
 	var r := Rect2(360, 100, 560, 480)
-	_panel(r, Color(0.07, 0.045, 0.04, 0.97), C_BAD.darkened(0.35), 16, 2)
+	_framed(r, Color(0.07, 0.045, 0.04, 0.97), "metal", TINT_BAD)
 	var cx := r.get_center().x
 	var y := r.position.y
 	ForgeView.outcome_icon(self, "break", Vector2(cx, y + 64), 26, C_BAD)
@@ -962,7 +1028,7 @@ func _draw_arrival() -> void:
 	var loc := Campaign.location(li)
 	_dim(0.82)
 	var r := Rect2(300, 70, 680, 540)
-	_panel(r, Color(0.07, 0.055, 0.045, 0.98), C_STAR.darkened(0.2), 16, 2)
+	_framed(r, Color(0.07, 0.055, 0.045, 0.98), "metal", TINT_STAR)
 	var cx := r.get_center().x
 	var y := r.position.y
 	var pop := 1.0 + 0.25 * exp(-main.message_time * 5.0)
@@ -971,20 +1037,7 @@ func _draw_arrival() -> void:
 	_ttl_fit(Vector2(cx, y + 190), place_name(li), int(54 * pop), r.size.x - 60, C_STAR, HORIZONTAL_ALIGNMENT_CENTER, 10)
 	_divider(r.position.x + 60, r.end.x - 60, y + 216)
 	# 혜택 목록
-	var rows: Array = [[Loc.t("perk.ember", {"m": _mul_text(float(loc["ember_mul"]))}), EMBER_COL]]
-	var perks: Dictionary = loc.get("perks", {})
-	if perks.has("great_add"):
-		rows.append([Loc.t("perk.great", {"v": int(perks["great_add"])}), OUT_COL["great"]])
-	if perks.has("reward_mul"):
-		rows.append([Loc.t("perk.reward", {"v": int(round((float(perks["reward_mul"]) - 1.0) * 100))}), Color(1.0, 0.88, 0.5)])
-	if perks.has("break_mul"):
-		rows.append([Loc.t("perk.break", {"v": int(round((1.0 - float(perks["break_mul"])) * 100))}), Color(0.6, 0.88, 1.0)])
-	var new_ups := 0
-	for uid in Balance.UPGRADE_IDS:
-		if int(Balance.UPGRADES[uid]["loc"]) == li:
-			new_ups += 1
-	if new_ups > 0:
-		rows.append([Loc.t("perk.upgrades", {"n": new_ups}), C_GOOD])
+	var rows := _perk_rows(li)
 	var bonus := int(gs.meta.get("last_rebirth", {}).get("bonus", 0))
 	if bonus > 0:
 		rows.append([Loc.t("perk.bonus", {"n": bonus}), EMBER_COL])
@@ -993,6 +1046,120 @@ func _draw_arrival() -> void:
 		if on:
 			_bold(Vector2(cx, y + 256 + i * 36), rows[i][0], 21, rows[i][1], HORIZONTAL_ALIGNMENT_CENTER)
 	_menu_list(main.menu_items(), cx, r.end.y - 82, 300, 62)
+
+
+## 대장간 li에서 늘 받는 혜택 [[문구, 색], ...]
+func _perk_rows(li: int) -> Array:
+	var loc := Campaign.location(li)
+	var rows: Array = [[Loc.t("perk.ember", {"m": _mul_text(float(loc["ember_mul"]))}), EMBER_COL]]
+	var perks: Dictionary = loc.get("perks", {})
+	if perks.has("great_add"):
+		rows.append([Loc.t("perk.great", {"v": int(perks["great_add"])}), OUT_COL["great"]])
+	if perks.has("reward_mul"):
+		rows.append([Loc.t("perk.reward", {"v": int(round((float(perks["reward_mul"]) - 1.0) * 100))}), Color(1.0, 0.88, 0.5)])
+	if perks.has("break_mul"):
+		rows.append([Loc.t("perk.break", {"v": int(round((1.0 - float(perks["break_mul"])) * 100))}), Color(0.6, 0.88, 1.0)])
+	if li > 0:
+		for sid in loc.get("swords", []):
+			if not (sid in Campaign.location(li - 1).get("swords", [])):
+				rows.append([Loc.t("perk.sword", {"name": Loc.t("sword." + String(sid))}), C_TEXT])
+	var new_ups := 0
+	for uid in Balance.UPGRADE_IDS:
+		if int(Balance.UPGRADES[uid]["loc"]) == li:
+			new_ups += 1
+	if new_ups > 0 and li > 0:
+		rows.append([Loc.t("perk.upgrades", {"n": new_ups}), C_GOOD])
+	return rows
+
+
+# ─── 목표 (어디까지 가면 무엇을 받나 · 불씨로 무엇을 사나) ─────────────────
+func _draw_goals() -> void:
+	var gs: GameState = main.state
+	var r := Rect2(70, 14, 1140, 650)
+	_modal(r, 0.7)
+	var x0 := r.position.x + 40
+	var xr := r.end.x - 40
+	_ttl(Vector2(x0, r.position.y + 58), Loc.t("goals.title"), 38, C_ACCENT)
+	# 1) 대장간 길
+	_draw_places(gs, Rect2(x0, r.position.y + 78, xr - x0, 92))
+	# 2) 다음 목표 카드
+	var li := gs.location_index()
+	var has_next := Campaign.next_ready(li)
+	var target := li + 1 if has_next else li
+	var card := Rect2(x0, r.position.y + 182, xr - x0, 180)
+	_framed(card, Color(0.13, 0.095, 0.06, 0.97), "metal", TINT_STAR)
+	var tid := String(Campaign.location(target)["id"])
+	var ic := Vector2(card.position.x + 74, card.position.y + 78)
+	draw_circle(ic, 46, Color(0.08, 0.06, 0.05))
+	draw_arc(ic, 46, 0, TAU, 40, C_STAR, 3.0, true)
+	Icons.glyph(self, LOC_ICON.get(tid, "star") if has_next else "medal", ic, 22, C_STAR)
+	var name := place_name(target) if has_next else Loc.t("goals.legend")
+	_bold_fit(Vector2(ic.x, card.position.y + 152), name, 19, 150, C_STAR, HORIZONTAL_ALIGNMENT_CENTER)
+	# 조건 + 진행 칸
+	var mx := card.position.x + 170
+	var need := gs.location_goal_count()
+	var have := gs.goal_progress()
+	_ttl(Vector2(mx, card.position.y + 72), Loc.t("goals.need", {"lv": gs.location_goal(), "n": need}), 34, C_TEXT)
+	for k in range(need):
+		var pr := Rect2(mx + k * 46, card.position.y + 90, 38, 38)
+		var done := k < have
+		_panel(pr, C_GOOD.darkened(0.35) if done else Color(0.08, 0.06, 0.05), C_GOOD if done else Color(0.35, 0.27, 0.18), 8, 2)
+		if done:
+			SwordArt.draw(self, pr.get_center() + Vector2(-14, 10), -0.75, 0.13, gs.sword_id if gs.sword_id != "" else "iron", gs.location_goal(), 20.0, 1.0, t)
+	_bold(Vector2(mx + need * 46 + 8, card.position.y + 116), "%d / %d" % [mini(have, need), need], 20, C_GOOD if have >= need else C_MUTED)
+	var status := ""
+	if not has_next and int(gs.meta.get("legend", 0)) == 1:
+		status = Loc.t("goals.legend_done")
+	elif gs.can_move():
+		status = Loc.t("goals.ready")
+	elif has_next:
+		status = Loc.t("goals.then")
+	_bold(Vector2(mx, card.position.y + 160), status, 17, C_STAR if gs.can_move() else C_MUTED)
+	# 가면 받는 것
+	if has_next:
+		var px := card.position.x + 640
+		draw_line(Vector2(px - 24, card.position.y + 22), Vector2(px - 24, card.end.y - 22), Color(0.3, 0.22, 0.15), 1.0)
+		_bold(Vector2(px, card.position.y + 40), Loc.t("goals.get"), 17, C_ACCENT)
+		var rows := _perk_rows(target)
+		var bonus := int(Campaign.location(target).get("move_bonus", 0))
+		if bonus > 0:
+			rows.append([Loc.t("perk.bonus", {"n": bonus}), EMBER_COL])
+		for i in range(rows.size()):
+			var col_x := px + (i / 4) * 220
+			var room := 210.0 if i < 4 else card.end.x - 22 - col_x
+			_bold_fit(Vector2(col_x, card.position.y + 74 + (i % 4) * 30), "· " + String(rows[i][0]), 16, room, rows[i][1])
+	# 3) 환생 → 불씨 → 영구 강화
+	var by := card.end.y + 14
+	var eb := Rect2(x0, by, 260, 190)
+	_framed(eb, Color(0.12, 0.07, 0.04, 0.97), "wood", Color(1.3, 0.85, 0.65))
+	_ttl(Vector2(eb.get_center().x, eb.position.y + 40), Loc.t("goals.rebirth"), 28, EMBER_COL, HORIZONTAL_ALIGNMENT_CENTER)
+	_txt(Vector2(eb.get_center().x, eb.position.y + 66), Loc.t("goals.rebirth_d"), 14, C_MUTED, HORIZONTAL_ALIGNMENT_CENTER)
+	Icons.glyph(self, "flame", Vector2(eb.position.x + 56, eb.position.y + 118), 20, EMBER_COL)
+	_txt(Vector2(eb.position.x + 92, eb.position.y + 106), Loc.t("goals.now"), 14, C_MUTED)
+	_ttl(Vector2(eb.position.x + 92, eb.position.y + 138), "+" + _n(gs.rebirth_embers() + gs.move_bonus()), 30, EMBER_COL)
+	_txt(Vector2(eb.position.x + 24, eb.end.y - 22), Loc.t("goals.have"), 14, C_MUTED)
+	_bold(Vector2(eb.end.x - 24, eb.end.y - 22), _n(int(gs.meta.get("embers", 0))), 18, EMBER_COL, HORIZONTAL_ALIGNMENT_RIGHT)
+	# 화살표
+	var ax := eb.end.x + 22
+	draw_colored_polygon(PackedVector2Array([Vector2(ax + 14, eb.get_center().y), Vector2(ax, eb.get_center().y - 12), Vector2(ax, eb.get_center().y + 12)]), EMBER_COL)
+	# 영구 강화 10종
+	var ub := Rect2(ax + 34, by, xr - ax - 34, 190)
+	_framed(ub, Color(0.1, 0.075, 0.06, 0.97), "wood")
+	_bold(Vector2(ub.position.x + 20, ub.position.y + 30), Loc.t("goals.shop"), 16, C_ACCENT)
+	var n := Balance.UPGRADE_IDS.size()
+	var cw := (ub.size.x - 40) / 5.0
+	for i in range(n):
+		var id: String = Balance.UPGRADE_IDS[i]
+		var cr := Rect2(ub.position.x + 20 + (i % 5) * cw, ub.position.y + 44 + (i / 5) * 70, cw - 8, 64)
+		var unlocked := gs.upgrade_unlocked(id)
+		var col: Color = UP_COL.get(id, C_ACCENT) if unlocked else C_DIM
+		_panel(cr, Color(0.13, 0.1, 0.075, 0.9) if unlocked else Color(0.07, 0.055, 0.05, 0.9), col.darkened(0.5), 8, 1)
+		Icons.glyph(self, UP_ICON.get(id, "star"), Vector2(cr.position.x + 20, cr.position.y + 22), 11, col)
+		_bold_fit(Vector2(cr.position.x + 38, cr.position.y + 28), Loc.t("up." + id), 14, cr.size.x - 44, C_TEXT if unlocked else C_DIM)
+		var lv := gs.upgrade_level(id)
+		var sub := up_effect(id, lv + 1) if (unlocked and lv < int(Balance.UPGRADES[id]["max"])) else (Loc.t("rebirth.max") if unlocked else Loc.t("rebirth.locked", {"place": place_name(int(Balance.UPGRADES[id]["loc"]))}))
+		_txt_fit(Vector2(cr.position.x + 12, cr.position.y + 51), sub, 13, cr.size.x - 20, C_GOOD if unlocked else C_DIM)
+	_menu_list(main.menu_items(), r.get_center().x, r.end.y - 68, 300, 54)
 
 
 # ─── 영구 강화 (환생 직후) ───────────────────────────────────────
@@ -1052,8 +1219,8 @@ func _draw_rebirth() -> void:
 		var mx := int(Balance.UPGRADES[id]["max"])
 		var can: bool = items[i].get("enabled", false)
 		var col: Color = UP_COL.get(id, C_ACCENT)
-		var border := C_ACCENT if focused else (col.darkened(0.45) if unlocked else Color(0.22, 0.18, 0.15))
-		_panel(cr.grow(2) if focused else cr, Color(0.11, 0.08, 0.06, 0.97) if unlocked else Color(0.06, 0.05, 0.045, 0.95), border, 10, 3 if focused else 1)
+		var tint := TINT_FOCUS if focused else (TINT_WOOD if unlocked else TINT_DIM)
+		_framed(cr.grow(2) if focused else cr, Color(0.11, 0.08, 0.06, 0.97) if unlocked else Color(0.06, 0.05, 0.045, 0.95), "wood", tint)
 		_reg(cr, "menu", i)
 		var x := cr.position.x + 14
 		var ic := Vector2(x + 18, cr.position.y + 30)
@@ -1164,7 +1331,7 @@ func _draw_achievements() -> void:
 		var a: Dictionary = Balance.ACHIEVEMENTS[ai]
 		var card := Rect2(x - 10 + (i % 2) * 500, y + 98 + (i / 2) * 106, 488, 98)
 		var done := Profile.is_done(a["id"])
-		_panel(card, Color(0.13, 0.095, 0.06, 0.95) if done else Color(0.08, 0.065, 0.055, 0.9), C_STAR.darkened(0.25) if done else Color(0.24, 0.18, 0.13), 10, 2 if done else 1)
+		_framed(card, Color(0.13, 0.095, 0.06, 0.95) if done else Color(0.08, 0.065, 0.055, 0.9), "wood", TINT_STAR if done else TINT_DIM)
 		Icons.medal(self, a["icon"], Vector2(card.position.x + 44, card.get_center().y), 28, done, t)
 		_bold_fit(Vector2(card.position.x + 88, card.position.y + 30), Loc.t("ach." + String(a["id"])), 18, 380, C_TEXT if done else C_MUTED)
 		Fonts.para(self, Fonts.body(), Vector2(card.position.x + 88, card.position.y + 52), Loc.t("ach.%s.desc" % a["id"]), 13, C_MUTED if done else C_DIM, 380, HORIZONTAL_ALIGNMENT_LEFT, 3.0, 2)
@@ -1294,6 +1461,7 @@ func _draw_credits(x: float, y: float, w: float) -> void:
 	var comp := _credit_components()
 	var rows := [
 		["howto.cr_made_t", "howto.cr_made_d", {}],
+		["howto.cr_art_t", "howto.cr_art_d", {}],
 		["howto.cr_engine_t", "howto.cr_engine_d", {}],
 		["howto.cr_freetype_t", "howto.cr_freetype_d", {}],
 		["howto.cr_libs_t", "howto.cr_libs_d", comp],
@@ -1326,7 +1494,7 @@ func _draw_toasts() -> void:
 	var r := Rect2(1280 - 16 - w * k, 64, w, 74)
 	if main._is_title_backdrop():
 		r.position.x = 16.0 + (k - 1.0) * (w + 16.0)    # 타이틀에서는 비어 있는 왼쪽 위에서 나온다
-	_panel(r, Color(0.13, 0.09, 0.04, 0.97), C_STAR, 12, 2)
+	_framed(r, Color(0.13, 0.09, 0.04, 0.97), "metal", TINT_STAR)
 	Icons.medal(self, a.get("icon", "star"), Vector2(r.position.x + 40, r.get_center().y), 24, true, t)
 	_bold(Vector2(r.position.x + 78, r.position.y + 28), Loc.t("toast.title"), 14, C_STAR)
 	_bold_fit(Vector2(r.position.x + 78, r.position.y + 52), Loc.t("ach." + id), 19, w - 96)
@@ -1401,7 +1569,7 @@ func _draw_hint_bar() -> void:
 func _draw_disconnect() -> void:
 	draw_rect(Rect2(0, 0, 1280, 720), Color(0, 0, 0, 0.78))
 	var r := Rect2(340, 200, 600, 300)
-	_panel(r, Color(0.08, 0.06, 0.05, 0.98), C_BAD if not main.reconnected else C_GOOD, 16, 3)
+	_framed(r, Color(0.08, 0.06, 0.05, 0.98), "metal", TINT_BAD if not main.reconnected else TINT_GOOD)
 	var cx := r.get_center().x
 	var y := r.position.y
 	var ok: bool = main.reconnected

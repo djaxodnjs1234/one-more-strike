@@ -276,6 +276,11 @@ func _full_flow() -> void:
 	await pad_to("rebirth")
 	await tap(JOY_BUTTON_A)
 	check(main.screen == S.PAUSE and main.message_kind == "warn", "꺼진 환생 선택 → 안내만 (%s)" % main.message)
+	await pad_to("goals")
+	await tap(JOY_BUTTON_A)
+	check(await wait_screen(S.GOALS), "일시 정지 → 목표 화면")
+	await tap(JOY_BUTTON_B)
+	check(await wait_screen(S.PAUSE), "목표 화면 B → 일시 정지로")
 	await tap(JOY_BUTTON_B)
 	check(await wait_screen(S.ORDER_SELECT), "B → 의뢰 선택으로 복귀")
 	await tap(JOY_BUTTON_A)
@@ -283,6 +288,8 @@ func _full_flow() -> void:
 	check(gs.has_sword() and gs.sword_id == "iron" and gs.level == 0, "무쇠 장검 +0 준비")
 	check(gs.gold == Balance.START_GOLD - gs.blank_gold_cost(), "새 검 재료값 차감")
 	var start_gold := gs.gold
+	check(String(main.coach_step().get("target", "")) == "strike", "처음 대장간: 망치질 버튼을 밝혀 안내")
+	check(main.strike_speed() < main.anim_speed() * 0.5, "첫 삶 첫 망치질은 아주 느리게 (×%.2f)" % (main.strike_speed() / main.anim_speed()))
 
 	# ── 스틱·십자키로 행동 고르기 ──
 	axis(JOY_AXIS_LEFT_X, 1.0)
@@ -310,6 +317,8 @@ func _full_flow() -> void:
 	pad(JOY_BUTTON_A, false)
 	await wait_idle()
 	check(gs.gold == start_gold - ForgeRules.strike_cost("iron", 0), "타격 비용 차감")
+	check(String(main.coach_step().get("target", "")) == "odds", "첫 망치질 뒤 안내: 확률 칸")
+	main.intro_slow_off = true      # 아래부터는 연출 시간을 재므로 느린 시작을 끈다
 	var c1: int = main.strike_counter
 	main.test_speed = 1.0
 	main.debug_next_roll = 950
@@ -333,6 +342,7 @@ func _full_flow() -> void:
 	pad(JOY_BUTTON_A, false)
 	await frames(2)
 	check(main.strike_counter == c1b, "연출이 끝난 직후의 연타는 무시 (실수 타격 방지)")
+	check(String(main.coach_step().get("target", "")) == "power", "두 번 친 뒤 안내: 강타 버튼")
 	# 끝까지 기다리면 망치질(긴장 연출) 소리가 난다
 	Sfx.played.clear()
 	await wait_grace()
@@ -409,6 +419,7 @@ func _full_flow() -> void:
 	# ── 첫 주문 완료 ──
 	await forge_until_deliverable()
 	check(gs.stats["break"] == 0, "첫 주문(+%d)에서 파괴 없음" % gs.order["min_level"])
+	check(String(main.coach_step().get("target", "")) == "deliver", "납품할 수 있으면 납품 버튼 안내")
 	var reward := gs.current_reward()
 	var bonus := gs.objective_bonus()
 	var g_before := gs.gold
@@ -419,8 +430,12 @@ func _full_flow() -> void:
 	check(main.toasts.any(func(x): return x["id"] == "first_delivery"), "도전과제 알림 대기열에 '첫 납품' (%d개)" % main.toasts.size())
 	check(main.menu_items()[0]["id"] == "next", "납품 완료 → 계속")
 
-	# ── 이벤트(있으면) → 장터 ──
+	# ── 첫 납품 뒤 한 번: 목표 화면 → 이벤트(있으면) → 장터 ──
 	await tap(JOY_BUTTON_A)
+	check(await wait_screen(S.GOALS), "첫 납품 뒤 목표 화면이 한 번 뜸")
+	check(bool(gs.meta.get("goals_seen", false)) and main.return_screen in [S.EVENT, S.SHOP], "목표 화면을 닫으면 이벤트·장터로")
+	await frames(5)
+	await tap(JOY_BUTTON_B)
 	await frames(5)
 	if main.screen == S.EVENT:
 		check(main.menu_items().size() == 2, "이벤트 선택지 2개 (%s)" % gs.event["id"])
@@ -450,7 +465,7 @@ func _full_flow() -> void:
 	var dice_win: bool = gs.gold > g_dice
 	check(gs.gold == g_dice + (50 if dice_win else -50), "주사위: 판돈 ±50 (%d → %d)" % [g_dice, gs.gold])
 	check(main.message_kind == ("great" if dice_win else "break") and Sfx.played.has("gamble_win" if dice_win else "gamble_lose"), "결과 문구·효과음")
-	check(main.menu_items().size() == gs.shop["tools"].size() + 3, "장터 항목: 유물 + 수상한 꾸러미·다시 진열·나가기")
+	check(main.menu_items().size() == gs.shop["tools"].size() + 2, "장터 항목: 유물 + 다시 진열·나가기")
 	# 살 수 있는 도구 고르기 (패드)
 	var buy_i := -1
 	var items := main.menu_items()
@@ -484,14 +499,16 @@ func _full_flow() -> void:
 	await tap(JOY_BUTTON_DPAD_DOWN)
 	await tap(JOY_BUTTON_A)
 	check(gs.has_tool("war_drum") and not gs.has_tool("merchant_scale") and gs.tools.size() == 4, "두 번째 칸(상인의 저울)을 전쟁 북으로 교체")
-	# 마우스로 수상한 꾸러미 사고 장터 나가기
+	# 마우스로 유물 사고 장터 나가기
+	check(item_index("mystery") == -1, "장터에 수상한 꾸러미 없음")
 	gs.tools.pop_back()
-	gs.shop["mystery_left"] = 1
+	if (gs.shop["tools"] as Array).is_empty():
+		gs.reroll_shop()
 	main._sync()
-	Sfx.played.clear()
 	await wait_grace()
-	await mouse_click(await region_center("menu", item_index("mystery")))
-	check(gs.tools.size() == 4 and int(gs.shop["mystery_left"]) == 0 and Sfx.played.has("relic"), "마우스 클릭으로 수상한 꾸러미 → 무작위 유물 (%s)" % gs.tools.back())
+	var want: String = gs.shop["tools"][0]
+	await mouse_click(await region_center("menu", item_index("tool")))
+	check(gs.has_tool(want) and gs.tools.size() == 4, "마우스 클릭으로 유물 구매 (%s)" % want)
 	await mouse_click(await region_center("menu", item_index("leave")))
 	check(await wait_screen(S.ORDER_SELECT) and gs.offers.size() == 2, "장터 나가기 → 의뢰 2개 중 선택")
 
@@ -542,7 +559,7 @@ func _full_flow() -> void:
 	var lv_broken := gs.level
 	await strike_pad(999)
 	check(gs.stats["break"] == breaks_before + 1 and main.last_strike["effective"] == "break", "파괴 판정 (판정값 999)")
-	check(int(main.last_strike["refund"]) == int(round(spent_before * 0.5)), "보험 증서: 쓴 금화 절반 환급 (%d)" % main.last_strike["refund"])
+	check(int(main.last_strike["refund"]) == int(round(spent_before * float(Balance.TOOLS["insurance"]["refund"]))), "보험 증서: 쓴 금화 일부 환급 (%d)" % main.last_strike["refund"])
 	check(main.screen == S.FORGE and gs.has_sword() and gs.level == 0, "파괴 → 새 검이 바로 모루에 올라감")
 	check(main.message_kind == "break" and main.message.contains("+%d" % lv_broken), "파괴 문구 유지 (%s)" % main.message)
 	await forge_until_deliverable(0, true)
@@ -840,7 +857,7 @@ func _capture_tour() -> void:
 	await shot("select_first")
 	await tap(JOY_BUTTON_A)
 	await wait_screen(S.FORGE)
-	await frames(60)
+	await get_tree().create_timer(1.3).timeout   # 처음 안내(어둡게+화살표)가 다 뜬 뒤
 	await shot("forge_start")
 	var gs := main.state
 	# 망치질 연출: 두드리는 중 → 결과
@@ -858,13 +875,20 @@ func _capture_tour() -> void:
 	await wait_reveal(0.3)
 	await shot("result_hold")
 	await wait_idle()
-	await frames(30)
+	await get_tree().create_timer(1.3).timeout
 	await shot("forge_tip")
 	await forge_until_deliverable(0, true)
 	await tap(JOY_BUTTON_Y)
 	await wait_screen(S.ORDER_DONE)
 	await get_tree().create_timer(1.2).timeout
 	await shot("order_done")
+	# 첫 납품 뒤 목표 화면
+	gs.meta["goals_seen"] = true
+	main._open_sub(S.GOALS)
+	await frames(10)
+	await shot("goals")
+	await tap(JOY_BUTTON_B)
+	await frames(5)
 	# 이벤트 4종 + 도박 연출
 	gs.phase = "event"
 	gs.gold = 900
@@ -887,7 +911,6 @@ func _capture_tour() -> void:
 	await wait_screen(S.SHOP)
 	await frames(20)
 	gs.shop["tools"] = ["phoenix_feather", "gambler_coin", "war_drum"]
-	gs.shop["mystery_left"] = 1
 	gs.tools = ["twin_anvil"]
 	gs.tool_paid = {"twin_anvil": 200}
 	gs.gold = 900
@@ -1011,6 +1034,13 @@ func _capture_tour() -> void:
 	await wait_screen(S.PAUSE)
 	await frames(10)
 	await shot("pause")
+	await pad_to("goals")
+	await tap(JOY_BUTTON_A)
+	await wait_screen(S.GOALS)
+	await frames(10)
+	await shot("goals_ready")
+	await tap(JOY_BUTTON_B)
+	await wait_screen(S.PAUSE)
 	await pad_to("rebirth")
 	await tap(JOY_BUTTON_A)
 	await wait_screen(S.CONFIRM)
